@@ -366,25 +366,13 @@ class FeedList {
     }
   }
 
+  // Feed text is written by other people and this page runs with ADMIN
+  // rights. Filtering marked's html with a tag regex kept every attribute
+  // (onmouseover, style, javascript: links), so the excerpt is built by
+  // Text.renderInlineMarkdown instead: escaped text with bold, italic, code
+  // and http(s), epix or relative links only.
   inlineMarkdown(text) {
-    try {
-      var html;
-      if (typeof marked !== "undefined") {
-        if (marked.parseInline) {
-          html = marked.parseInline(text);
-        } else if (marked.inlineLexer) {
-          html = marked.inlineLexer(text, [], {});
-        } else {
-          html = text;
-        }
-      } else {
-        html = text;
-      }
-      // Sanitize: strip any tags except basic inline formatting
-      return html.replace(/<(?!\/?(?:b|i|em|strong|code|a|del|s)\b)[^>]*>/gi, "");
-    } catch (e) {
-      return text;
-    }
+    return Text.renderInlineMarkdown(text);
   }
 
   // Cut on a word boundary rather than mid-word: a feed line ending in
@@ -428,7 +416,10 @@ class FeedList {
   }
 
   // Highlight the search term in already-rendered html, skipping tags so a
-  // match inside an href or a class name can't break the markup.
+  // match inside an href or a class name can't break the markup. The text
+  // between tags is searched as the page shows it, and a character
+  // reference is never cut: searching "amp" used to turn "Tom &amp; Jerry"
+  // into "Tom &<span>amp</span>; Jerry", which showed as "Tom &amp; Jerry".
   highlightHtml(html, search) {
     if (!search || search.length < 2) {
       return html;
@@ -439,12 +430,53 @@ class FeedList {
     } catch (e) {
       return html;
     }
+    var decodeReference = this.decodeReference;
     return html.split(/(<[^>]*>)/).map(function(part) {
       if (part[0] === "<") {
         return part;
       }
-      return part.replace(pattern, '<span class="highlight">$1</span>');
+      // The text in units that are never cut: a character reference or one
+      // character. `ends` holds where each unit ends in the shown text.
+      var units = part.match(/&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);?|[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+      var shown = "";
+      var ends = units.map(function(unit) {
+        shown += unit.length > 1 && unit[0] === "&" ? decodeReference(unit) : unit;
+        return shown.length;
+      });
+      var out = "";
+      var done = 0;
+      var match, first, last;
+      while ((match = pattern.exec(shown))) {
+        // The units the match covers, whole.
+        first = done;
+        while (ends[first] <= match.index) {
+          first++;
+        }
+        last = first;
+        while (ends[last] < match.index + match[0].length) {
+          last++;
+        }
+        out += units.slice(done, first).join("") + '<span class="highlight">' + units.slice(first, last + 1).join("") + "</span>";
+        done = last + 1;
+        pattern.lastIndex = ends[last];
+      }
+      return out + units.slice(done).join("");
     }).join("");
+  }
+
+  // The text a character reference in the rendered html shows, to match a
+  // search against: numeric ones and &amp; &lt; &gt; &quot; &apos;. Any
+  // other name counts as one stand-in character, so a search can only take
+  // it whole.
+  decodeReference(ref) {
+    var name = ref.slice(1).replace(/;$/, "");
+    var named = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+    var code;
+    if (name[0] === "#") {
+      code = /^#[xX]/.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+      return code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF) ? String.fromCodePoint(code) : "\uFFFD";
+    }
+    return Object.prototype.hasOwnProperty.call(named, name) ? named[name] : "\uFFFC";
   }
 
   // Split a comment body into the ordered quote / reply segments the author
