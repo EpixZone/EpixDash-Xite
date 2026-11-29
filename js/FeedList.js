@@ -391,7 +391,7 @@ class FeedList {
   }
 
   // Truncating raw markdown can orphan a delimiter ("**v0.4.3" with no
-  // closer swallows the rest of the line once marked parses it).
+  // closer), which then shows as text or pairs up with a later one.
   balanceMarkdown(text) {
     var pairs = [/\*\*/g, /`/g, /~~/g];
     for (var i = 0; i < pairs.length; i++) {

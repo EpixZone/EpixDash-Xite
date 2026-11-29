@@ -17,7 +17,7 @@ function dashboard() {
   };
   context.window = context;
   vm.createContext(context);
-  for (const file of ["js/lib/marked.min.js", "js/utils/Text.js", "js/FeedList.js"]) {
+  for (const file of ["js/utils/Text.js", "js/FeedList.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context, {
       filename: file
     });

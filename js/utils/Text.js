@@ -1,11 +1,5 @@
 (function() {
 
-  class MarkedRenderer extends marked.Renderer {
-    image(href, title, text) {
-      return "<code>![" + text + "](" + href + ")</code>";
-    }
-  }
-
   // Inline markdown syntax for Text.renderInlineMarkdown. A rule only finds
   // the syntax: whatever it captures is escaped, or rendered again by these
   // rules, before it reaches the html. Each alternation inside a repetition
@@ -47,10 +41,9 @@
       return classes[hash % classes.length];
     }
 
-    // Mute and block reasons are written by other xites and filter lists.
-    // The sanitize option of this old marked lets "javascript&#58..." links
-    // through, so they get the same escaped inline markdown as the feed,
-    // keeping their line breaks.
+    // Mute and block reasons are written by other xites and filter lists, so
+    // they get the same escaped inline markdown as the feed, keeping their
+    // line breaks. (The name is from the vendored marked this used to run.)
     renderMarked(text) {
       return this.fixHtmlLinks(this.renderInlineMarkdown(text).replace(/\r\n?|\n/g, "<br>"));
     }
@@ -297,8 +290,6 @@
       }
     }
   }
-
-  window.marked_renderer = new MarkedRenderer();
 
   window.is_proxy = document.location.host === "epix" || window.location.pathname === "/";
 
