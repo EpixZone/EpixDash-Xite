@@ -1,10 +1,19 @@
 (function() {
 
-  class MarkedRenderer extends marked.Renderer {
-    image(href, title, text) {
-      return "<code>![" + text + "](" + href + ")</code>";
-    }
-  }
+  // Inline markdown syntax for Text.renderInlineMarkdown. A rule only finds
+  // the syntax: whatever it captures is escaped, or rendered again by these
+  // rules, before it reaches the html. Each alternation inside a repetition
+  // starts on different characters, so no rule can backtrack exponentially,
+  // and a run of backticks that opens no code span is passed over whole.
+  var INLINE_RULES = {
+    escape: /^\\([\\`*{}\[\]()#+\-.!_>])/,
+    autolink: /^<([a-zA-Z][a-zA-Z0-9+.\-]*:[^\s<>]+)>/,
+    link: /^(!?)\[((?:\[[^\[\]]*\]|[^\[\]])*)\]\(\s*<?((?:[^\s<>()]|\([^\s<>()]*\))*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/,
+    strong: /^\*\*((?:[^*]|\*(?!\*))+?)\*\*(?!\*)|^__((?:[^_]|_(?!_))+?)__(?!_)/,
+    em: /^\*((?:[^*]|\*\*(?:[^*]|\*(?!\*))+?\*\*)+?)\*(?!\*)|^_((?:[^_]|__(?:[^_]|_(?!_))+?__)+?)_(?!\w)/,
+    code: /^(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/,
+    text: /^(?:`+|[\s\S]+?(?=[\\<!\[_*`]|$))/
+  };
 
   class Text {
     toColor(text, saturation, lightness) {
@@ -32,25 +41,94 @@
       return classes[hash % classes.length];
     }
 
-    renderMarked(text, options) {
-      if (options == null) options = {};
-      options["gfm"] = true;
-      options["breaks"] = true;
-      options["sanitize"] = true;
-      options["renderer"] = marked_renderer;
-      text = marked(text, options);
-      return this.fixHtmlLinks(text);
+    // Mute and block reasons are written by other xites and filter lists, so
+    // they get the same escaped inline markdown as the feed, keeping their
+    // line breaks. (The name is from the vendored marked this used to run.)
+    renderMarked(text) {
+      return this.fixHtmlLinks(this.renderInlineMarkdown(text).replace(/\r\n?|\n/g, "<br>"));
+    }
+
+    // Inline markdown written by other people (feed excerpts, mute and block
+    // reasons) as html that is safe for innerHTML. Every character is
+    // escaped (text keeps its character references, see escapeText); the
+    // only markup is what this builds: strong, em, code, and links whose
+    // href passes safeHref, with no other attribute. Raw html shows as text
+    // and images are left out.
+    renderInlineMarkdown(text, in_link, depth) {
+      var src = text == null ? "" : String(text);
+      var out = "";
+      var cap, href, label;
+      depth = depth || 0;
+      if (depth > 8) {
+        return this.escapeText(src);
+      }
+      while (src) {
+        if ((cap = INLINE_RULES.escape.exec(src))) {
+          out += this.escapeHtml(cap[1]);
+        } else if ((cap = INLINE_RULES.autolink.exec(src))) {
+          href = in_link ? null : this.safeHref(cap[1]);
+          out += href === null ? this.escapeHtml(cap[0]) : '<a href="' + this.escapeHtml(href) + '">' + this.escapeHtml(cap[1]) + "</a>";
+        } else if ((cap = INLINE_RULES.link.exec(src))) {
+          if (!cap[1]) {
+            label = this.renderInlineMarkdown(cap[2], true, depth + 1);
+            href = in_link ? null : this.safeHref(cap[3]);
+            out += href === null ? label : '<a href="' + this.escapeHtml(href) + '">' + label + "</a>";
+          }
+        } else if ((cap = INLINE_RULES.strong.exec(src))) {
+          out += "<strong>" + this.renderInlineMarkdown(cap[1] || cap[2], in_link, depth + 1) + "</strong>";
+        } else if ((cap = INLINE_RULES.em.exec(src))) {
+          out += "<em>" + this.renderInlineMarkdown(cap[1] || cap[2], in_link, depth + 1) + "</em>";
+        } else if ((cap = INLINE_RULES.code.exec(src))) {
+          out += "<code>" + this.escapeHtml(cap[2].trim()) + "</code>";
+        } else {
+          cap = INLINE_RULES.text.exec(src);
+          out += this.escapeText(cap[0]);
+        }
+        src = src.slice(cap[0].length);
+      }
+      return out;
+    }
+
+    // A link target from other people, as the browser will read it (tabs
+    // and newlines dropped, the ends trimmed), or null unless it is an http,
+    // https or epix URL or a relative one: javascript:, data: and every
+    // other scheme get no link.
+    safeHref(url) {
+      var href = String(url == null ? "" : url).replace(/[\t\n\r]/g, "").replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "");
+      var scheme = /^([a-zA-Z][a-zA-Z0-9+.\-]*):/.exec(href);
+      if (!href || (scheme && !/^(https?|epix)$/i.test(scheme[1]))) {
+        return null;
+      }
+      return href;
+    }
+
+    escapeHtml(text) {
+      return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    // Text written by other people, for html text between tags: escapeHtml,
+    // but the & of a well-formed character reference ("&amp;", "&eacute;",
+    // "&#169;" or "&#xa9;", semicolon included) is kept, so the page shows
+    // its character, as it did with marked. In text the browser decodes a
+    // reference into characters only, never into markup: "&lt;b&gt;" shows
+    // as <b>. Never use this for an href or any other attribute, where
+    // "javascript&#58;" would decode to a scheme safeHref never saw.
+    escapeText(text) {
+      return this.escapeHtml(text).replace(/&amp;(?=(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]{1,31});)/g, "&");
     }
 
     emailLinks(text) {
       return text.replace(/([a-zA-Z0-9]+)@xid.bit/g, "<a href='?to=$1' onclick='return Page.message_create.show(\"$1\")'>$1@xid.bit</a>");
     }
 
+    // Only a path may follow the local node prefix it cuts: otherwise
+    // "http://127.0.0.1:42222javascript:..." passes as an http link and
+    // comes out as a script link.
     fixHtmlLinks(text) {
       if (window.is_proxy) {
-        return text.replace(/href="http:\/\/(127.0.0.1|localhost):42222/g, 'href="http://epix');
+        return text.replace(/href="http:\/\/(127.0.0.1|localhost):42222(?=\/)/g, 'href="http://epix');
       } else {
-        return text.replace(/href="http:\/\/(127.0.0.1|localhost):42222/g, 'href="');
+        return text.replace(/href="http:\/\/(127.0.0.1|localhost):42222(?=\/)/g, 'href="');
       }
     }
 
@@ -175,17 +253,22 @@
       return back.join("&");
     }
 
+    // The search is what someone typed, not a pattern: "fix(" or "a[b" made
+    // RegExp throw, and every feed item rendered empty. Split around each
+    // case-insensitive match of the literal text; the capture keeps the match
+    // as the title spells it. Both pieces stay strings, which maquette
+    // writes as text, so a title never becomes markup.
     highlight(text, search) {
       if (!text) {
         return [""];
       }
-      var parts = text.split(RegExp(search, "i"));
+      var parts = String(text).split(RegExp("(" + String(search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "i"));
       var back = [];
       for (var i = 0; i < parts.length; i++) {
-        var part = parts[i];
-        back.push(part);
-        if (i < parts.length - 1) {
-          back.push(h("span.highlight", { key: i }, search));
+        if (i % 2) {
+          back.push(h("span.highlight", { key: i }, parts[i]));
+        } else {
+          back.push(parts[i]);
         }
       }
       return back;
@@ -207,8 +290,6 @@
       }
     }
   }
-
-  window.marked_renderer = new MarkedRenderer();
 
   window.is_proxy = document.location.host === "epix" || window.location.pathname === "/";
 

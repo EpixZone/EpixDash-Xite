@@ -55,7 +55,7 @@ epix1dashuu6pvsut7aw9dx44f543mv7xt9zlydsj9t/
 │   ├── ChartTimeline.js   # Timeline chart
 │   ├── ChartWorld.js      # World map visualization
 │   ├── StatList.js        # Stats list
-│   ├── lib/               # Maquette, EpixFrame, marked
+│   ├── lib/               # Maquette, EpixFrame
 │   └── utils/             # Animation, Deferred, Text, Time, Menu, etc.
 ├── languages/             # 22 languages
 └── template-new/          # Copied into every new xite (Settings > Create new xite)
