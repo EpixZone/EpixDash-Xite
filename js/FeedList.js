@@ -967,35 +967,24 @@ class FeedList {
   }
 
   // "Xites lite" (serverInfo.xites_lite, set by the app-store builds of the
-  // mobile apps) leaves community xites out of the featured tiles. They stay
-  // reachable by name and search. Until serverInfo arrives the tiles stay
-  // out, so a lite build never shows them, even briefly.
+  // mobile apps) shows no xite tiles at all. Xites stay reachable by name
+  // and search. Until serverInfo arrives the tiles stay out, so a lite build
+  // never shows them, even briefly.
   xitesLite() {
     return !Page.server_info || Page.server_info.xites_lite === true;
   }
 
-  renderCommunitySites() {
-    if (this.xitesLite()) return [];
+  renderSiteTiles() {
     return [
-      this.renderDiscoverSite("site-epixtalk", "epix1talk58lw26c0cyrtuu8axptne2p6zf33s7xxwu", "Epix Talk", "Decentralized forum"),
-      this.renderDiscoverSite("site-epixblog", "epix18l0gy59ka9ka89wm9mwsspfmkcv9tvf7g0cs6f", "Epix Blog", "Decentralized microblogging"),
-      this.renderDiscoverSite("site-epixpost", "epix1p0stmcza0xjkvv0vnjlk0ypr7xsunt4lxkhgcm", "Epix Post", "Decentralized social network"),
-      this.renderDiscoverSite("site-epixmail", "epix1pvta40a8d944w3npr9ztqrfh3wec53hh2je4fa", "Epix Mail", "Decentralized encrypted mailing"),
-      this.renderDiscoverSite("site-epixsites", "epix1searchd8hcnyfacvklmszzxwx9ptnf5rde04xf", "Epix Sites", "Decentralized xite discovery"),
-      this.renderDiscoverSite("site-epixwiki", "epix1wkkpkx4ldeuh30e3wnz25ft70j9rj9ns77plwa", "Epix Wiki", "Decentralized wiki")
-    ];
-  }
-
-  renderWelcome() {
-    return h("div.welcome", [
-      h("img", {src: "img/logo.png", height: 150}),
-      h("h1", _("Welcome to EpixNet")),
-      h("h2", _("Decentralization Without Compromise")),
-      h("div.served", [_("This xite currently served by "), h("b.peers", (Page.site_info["peers"] || "n/a")), _(" peers, without any central server.")]),
-      h("div.sites", this.renderCommunitySites().concat([
+      h("div.sites", [
+        this.renderDiscoverSite("site-epixtalk", "epix1talk58lw26c0cyrtuu8axptne2p6zf33s7xxwu", "Epix Talk", "Decentralized forum"),
+        this.renderDiscoverSite("site-epixblog", "epix18l0gy59ka9ka89wm9mwsspfmkcv9tvf7g0cs6f", "Epix Blog", "Decentralized microblogging"),
+        this.renderDiscoverSite("site-epixpost", "epix1p0stmcza0xjkvv0vnjlk0ypr7xsunt4lxkhgcm", "Epix Post", "Decentralized social network"),
+        this.renderDiscoverSite("site-epixmail", "epix1pvta40a8d944w3npr9ztqrfh3wec53hh2je4fa", "Epix Mail", "Decentralized encrypted mailing"),
+        this.renderDiscoverSite("site-epixsites", "epix1searchd8hcnyfacvklmszzxwx9ptnf5rde04xf", "Epix Sites", "Decentralized xite discovery"),
+        this.renderDiscoverSite("site-epixwiki", "epix1wkkpkx4ldeuh30e3wnz25ft70j9rj9ns77plwa", "Epix Wiki", "Decentralized wiki"),
         this.renderDiscoverSite("site-epixdocs", "epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety", "Epix Documentation", "EpixNet guides & documentation")
-      ])),
-      // The heading stays as an explanation; the tiles are always visible.
+      ]),
       h("div.utility-section", [
         h("div.utility-header", [
           h("span", _("EpixNet Utility Xites"))
@@ -1006,7 +995,16 @@ class FeedList {
           this.renderDiscoverSite("site-vrfdebugger", "epix1k2332529z7kvtneswpure2ewakzrynm6uakrtu", "VRF Debugger", "Decentralized VRF beacon debugger")
         ])
       ])
-    ]);
+    ];
+  }
+
+  renderWelcome() {
+    return h("div.welcome", [
+      h("img", {src: "img/logo.png", height: 150}),
+      h("h1", _("Welcome to EpixNet")),
+      h("h2", _("Decentralization Without Compromise")),
+      h("div.served", [_("This xite currently served by "), h("b.peers", (Page.site_info["peers"] || "n/a")), _(" peers, without any central server.")])
+    ].concat(this.xitesLite() ? [] : this.renderSiteTiles()));
   }
 
   render() {

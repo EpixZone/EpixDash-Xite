@@ -4,11 +4,11 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-// "Xites lite" (serverInfo.xites_lite) leaves community xites out of the
-// Discover tiles. The app-store builds of the mobile apps turn it on; desktop
-// and direct-download builds leave it off.
-const COMMUNITY = ["Epix Talk", "Epix Blog", "Epix Post", "Epix Mail", "Epix Sites", "Epix Wiki"];
-const ALWAYS = ["Epix Documentation", "xID", "Explorer", "VRF Debugger"];
+// "Xites lite" (serverInfo.xites_lite) shows no xite tiles on the welcome
+// page. The app-store builds of the mobile apps turn it on; desktop and
+// direct-download builds leave it off.
+const TILES = ["Epix Talk", "Epix Blog", "Epix Post", "Epix Mail", "Epix Sites", "Epix Wiki",
+  "Epix Documentation", "xID", "Explorer", "VRF Debugger"];
 
 function welcomeTitles(serverInfo) {
   const context = {
@@ -37,18 +37,14 @@ function welcomeTitles(serverInfo) {
 test("desktop and direct-download builds show every tile", () => {
   for (const info of [{}, { xites_lite: false }]) {
     const titles = welcomeTitles(info);
-    for (const title of COMMUNITY.concat(ALWAYS)) assert.ok(titles.includes(title), title);
+    for (const title of TILES) assert.ok(titles.includes(title), title);
   }
 });
 
-test("xites lite shows only the non-community tiles", () => {
-  const titles = welcomeTitles({ xites_lite: true });
-  for (const title of COMMUNITY) assert.ok(!titles.includes(title), title);
-  for (const title of ALWAYS) assert.ok(titles.includes(title), title);
+test("xites lite shows no tiles", () => {
+  assert.deepEqual(welcomeTitles({ xites_lite: true }), []);
 });
 
-test("community tiles stay out until serverInfo arrives", () => {
-  const titles = welcomeTitles(null);
-  for (const title of COMMUNITY) assert.ok(!titles.includes(title), title);
-  for (const title of ALWAYS) assert.ok(titles.includes(title), title);
+test("no tiles until serverInfo arrives", () => {
+  assert.deepEqual(welcomeTitles(null), []);
 });
