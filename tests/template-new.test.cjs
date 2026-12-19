@@ -28,16 +28,22 @@ test("starter EpixFrame example runs against the shipped library", () => {
   const elements = {};
   const posted = [];
   const listeners = {};
+  const location = new URL("http://127.0.0.1/media/epix1test/index.html?wrapper_nonce=abc123");
   const context = {
-    console,
+    console, URL, location,
     document: {
-      location: { href: "http://127.0.0.1/media/epix1test/index.html?wrapper_nonce=abc123" },
+      location,
       documentElement: { scrollTop: 0 },
       getElementById(id) {
         return elements[id] || (elements[id] = { textContent: "", hidden: true });
       },
     },
-    parent: { postMessage: message => posted.push(message) },
+    parent: {
+      postMessage(message, origin) {
+        assert.equal(origin, location.origin);
+        posted.push(message);
+      },
+    },
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
   };
   context.window = context;
@@ -48,7 +54,11 @@ test("starter EpixFrame example runs against the shipped library", () => {
   assert.equal(typeof context.EpixFrame, "function");
   vm.runInContext(inline, context, { filename: "template-new/index.html" });
 
-  const deliver = data => listeners.message.forEach(fn => fn({ data }));
+  const deliver = (data, origin = location.origin, source = context.parent) =>
+    listeners.message.forEach(fn => fn({ data, origin, source }));
+  deliver({ cmd: "wrapperOpenedWebsocket" }, "https://other.example");
+  deliver({ cmd: "wrapperOpenedWebsocket" }, location.origin, {});
+  assert.equal(posted.some(message => message.cmd === "siteInfo"), false, "ignore non-wrapper messages");
   deliver({ cmd: "wrapperOpenedWebsocket" });
   const siteInfo = posted.find(message => message.cmd === "siteInfo");
   assert.ok(siteInfo, "siteInfo is requested once the socket is open");
