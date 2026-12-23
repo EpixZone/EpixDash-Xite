@@ -1,6 +1,6 @@
 (function() {
 
-// Trackers answering that make the node healthy whatever the share says.
+// Trackers answering that establish network availability regardless of share.
 // Peer discovery needs a working handful, not a good ratio, and public
 // tracker lists carry entries that have been dead for years: without this a
 // node with 8 of 17 answering reads Degraded forever over a list it does not
@@ -127,9 +127,13 @@ class Dashboard {
     return {ok: num_ok, total: num_total};
   }
 
-  // Worst-of ranking: offline > checking > unreachable > tracker trouble > ok.
+  // Reachability and tracker replies only describe the network. A peer
+  // still has to answer for each Xite before we can count it as checked.
   healthState() {
     var counts, percent, answering;
+    if (Page.disconnected) {
+      return {ink: "warn", icon: "loader", label: _("Reconnecting…"), cause: null};
+    }
     if (Page.server_info.offline) {
       return {ink: "warn", icon: "warn", label: _("Offline mode"), cause: _("network disabled")};
     }
@@ -150,13 +154,43 @@ class Dashboard {
     // is healthy whatever the share works out to - see HEALTHY_TRACKER_FLOOR.
     percent = Math.round((counts.ok / counts.total) * 100);
     if (counts.ok >= HEALTHY_TRACKER_FLOOR || percent >= 75) {
-      return {ink: "ok", icon: "check", label: _("Healthy"), cause: null};
+      return {ink: "ok", icon: "check", label: _("Online"), cause: null};
     }
     answering = counts.ok + _(" of ") + counts.total + _(" trackers answering");
     if (percent < 10) {
       return {ink: "bad", icon: "err", label: _("Bad"), cause: answering};
     }
     return {ink: "warn", icon: "warn", label: _("Degraded"), cause: answering};
+  }
+
+  renderSyncStatus() {
+    if (Page.disconnected || Page.server_info.offline || !Page.site_list.loaded) {
+      return null;
+    }
+    // Count each registration once, including collapsed hubs. Filters,
+    // duplicate merger rows and the number of known peers do not affect it.
+    const counts = {checked: 0, checking: 0, updating: 0, waiting: 0, queued: 0, failed: 0};
+    let total = 0;
+    for (const site of Page.site_list.sites) {
+      const status = site.syncStatus();
+      if (status) {
+        counts[status]++;
+        total++;
+      }
+    }
+    if (!total) return null; // Older nodes have no per-Xite sync status.
+    const label = (status, text) => counts[status] ? h("span", {
+      key: status,
+      classes: this.inkClasses(status === "failed" ? "bad" : "")
+    }, counts[status] + " " + text.toLowerCase()) : null;
+    return h("div.sync-status", {role: "status", "aria-atomic": "true"}, [
+      h("strong", counts.checked + "/" + total + " " + _("Xites checked")),
+      label("checking", _("Checking")),
+      label("updating", _("Updating")),
+      label("queued", _("Queued")),
+      label("waiting", _("Waiting for peers")),
+      label("failed", _("Failed"))
+    ]);
   }
 
   handleEnableAlwaysTorClick() {
@@ -329,7 +363,7 @@ class Dashboard {
   // health screen only. Hidden entirely in offline mode.
   renderMiniSummary() {
     var ns, counts, parts, out, i;
-    if (Page.server_info.offline) {
+    if (Page.disconnected || Page.server_info.offline) {
       return null;
     }
     ns = Page.server_info.network_status;
@@ -397,7 +431,7 @@ class Dashboard {
       classes: {bounce: this.port_checking},
       onclick: this.handleStripClick,
       "aria-haspopup": "true",
-      "aria-label": state.cause ? state.label + " \u00B7 " + state.cause : state.label,
+      "aria-label": _("Network health") + " · " + state.label + (state.cause ? " · " + state.cause : ""),
       title: state.cause ? state.label + " \u00B7 " + state.cause : state.label
     }, [
       h("span.sic", {classes: this.inkClasses(sic_ink)}, [
@@ -720,6 +754,7 @@ class Dashboard {
         ])
       ]),
       h("div.sbody", [
+        this.health_open ? this.renderSyncStatus() : null,
         this.renderWarningsSection(),
         h("div.seclabel", _("Connections")),
         this.renderConnections(),
@@ -759,6 +794,7 @@ class Dashboard {
       warnings = this.getWarnings();
       state = this.healthState();
       return h("div#Dashboard", [
+        this.health_open ? null : this.renderSyncStatus(),
         this.renderChips(warnings),
         // Scrim behind the health drawer: the dashboard stays visible
         // through it, and clicking it closes - same pattern as the

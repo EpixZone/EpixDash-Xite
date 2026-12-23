@@ -834,6 +834,41 @@ code {
 	margin: 0 16px;
 }
 
+/* Status stays readable when the phone header only has room for an icon. */
+.sync-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 3px 16px;
+	padding: 8px 12px;
+	margin-bottom: 8px;
+	border-radius: var(--epix-radius-md);
+	background: var(--epix-surface-2);
+	color: var(--epix-text-mid);
+	font-size: 13px;
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
+}
+
+.sync-status strong {
+	color: var(--epix-text);
+	font-weight: 600;
+}
+
+.sync-status .bad-ink {
+	color: var(--epix-text);
+}
+
+.sync-status .bad-ink::before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-right: 5px;
+	border-radius: 50%;
+	background: var(--epix-danger);
+}
+
 #Dashboard .menu {
 	z-index: 30;
 }
@@ -2612,7 +2647,10 @@ code {
 .SiteList .site .message.checking {
 	background-color: transparent;
 	border: 1px solid var(--epix-border);
-	color: var(--epix-text-low);
+	color: var(--epix-text-mid);
+	text-transform: none;
+	letter-spacing: 0;
+	font-size: 11px;
 	font-weight: 600;
 	padding: 0px 7px;
 }
@@ -6096,6 +6134,13 @@ code {
 		font-size: 26px;
 	}
 
+}
+
+/* On narrow rows, keep the full sync status ahead of the peer count. */
+@media screen and (max-width: 400px) {
+	#SiteList:not(.compact) .details:has(.message.visible) .peers {
+		display: none;
+	}
 }
 
 /* ---- responsive: <=360 tight ---- */

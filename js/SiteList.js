@@ -10,6 +10,17 @@ function sortPeers(site) {
   return site.merged_stats ? site.merged_stats.peers : Math.max(site.row.peers || 0, site.row.settings.peers || 0);
 }
 
+// The node also sends lightweight clone progress during user-file pulls.
+// Those events omit sync state and sometimes carry only settings.size.
+// A full snapshot, including one from an older node, replaces the state.
+function retainSyncStatus(row, previous) {
+  if (!previous || !previous.sync_status || row.event === undefined ||
+      row.sync_status !== undefined || row.content_updated !== undefined) return row;
+  return Object.assign({sync_status: previous.sync_status, update_phase: previous.update_phase}, row, {
+    settings: Object.assign({serving: previous.settings.serving}, row.settings)
+  });
+}
+
 class SiteList {
   constructor() {
     this.onSiteInfo = this.onSiteInfo.bind(this);
@@ -50,12 +61,18 @@ class SiteList {
     this.limit = 100;
     Page.on_settings.then(() => {
       return Page.on_server_info.then(() => {
-        this.update();
-        return Page.cmd("channelJoinAllsite", {
-          "channel": "siteChanged"
-        });
+        this.subscribe();
       });
     });
+  }
+
+  subscribe() {
+    // Requests belong to the old socket. The snapshot supplies the state
+    // of any ongoing work on the new connection.
+    for (const site of this.sites) site.update_request = null;
+    this.subscribed = true;
+    Page.cmd("channelJoinAllsite", {channel: "siteChanged"});
+    this.update();
   }
 
   reorderTimer() {
@@ -111,13 +128,19 @@ class SiteList {
   }
 
   update() {
-    var args;
-    args = {
-      connecting_sites: true
-    };
-    Page.cmd("siteList", args, (site_rows) => {
-      var favorite_sites;
-      favorite_sites = Page.settings.favorite_sites;
+    // A push can finish a sync while an earlier snapshot is on its way.
+    // Neither that snapshot nor a superseded request may roll it back.
+    const changes = this.pending_rows = new Map();
+    Page.cmd("siteList", {connecting_sites: true}, (site_rows) => {
+      if (changes !== this.pending_rows) return;
+      this.pending_rows = null;
+      if (!Array.isArray(site_rows)) return;
+      site_rows = site_rows.map(row => {
+        if (changes.has(row.address)) return retainSyncStatus(changes.get(row.address), row);
+        const site = this.sites_byaddress[row.address];
+        if (site) site.setRow(row);
+        return row;
+      });
       this.item_list.sync(site_rows);
       this.sortRows(this.item_list.items);
       if (this.inactive_demo_sites === null) {
@@ -368,7 +391,7 @@ class SiteList {
           href: "#clear",
           onclick: this.handleFilterClear
         }, "\u00D7")
-      ] : void 0, this.sites_recent.length > 0 ? h("h2.recent", "Recently downloaded:") : void 0, h("div.SiteList.recent", this.renderSiteRows(this.sites_recent)), this.sites_needaction.length > 0 ? h("h2.needaction", _("Running out of size limit:")) : void 0, h("div.SiteList.needaction", this.renderSiteRows(this.sites_needaction)), this.sites_favorited.length > 0 ? h("h2.favorited", _("Favorited xites:")) : void 0, h("div.SiteList.favorited", this.renderSiteRows(this.sites_favorited)), this.sites_owned.length > 0 ? h("h2.owned", _("Owned xites:")) : void 0, h("div.SiteList.owned", this.renderSiteRows(this.sites_owned)), this.sites_connecting.length > 0 ? h("h2.connecting", _("Connecting xites:")) : void 0, h("div.SiteList.connecting", this.renderSiteRows(this.sites_connecting)), this.sites_connected.length > 0 ? h("h2.connected", _("Connected xites:")) : void 0, h("div.SiteList.connected", [
+      ] : void 0, this.sites_recent.length > 0 ? h("h2.recent", "Recently downloaded:") : void 0, h("div.SiteList.recent", this.renderSiteRows(this.sites_recent)), this.sites_needaction.length > 0 ? h("h2.needaction", _("Running out of size limit:")) : void 0, h("div.SiteList.needaction", this.renderSiteRows(this.sites_needaction)), this.sites_favorited.length > 0 ? h("h2.favorited", _("Favorited xites:")) : void 0, h("div.SiteList.favorited", this.renderSiteRows(this.sites_favorited)), this.sites_owned.length > 0 ? h("h2.owned", _("Owned xites:")) : void 0, h("div.SiteList.owned", this.renderSiteRows(this.sites_owned)), this.sites_connecting.length > 0 ? h("h2.connecting", _("Connecting xites:")) : void 0, h("div.SiteList.connecting", this.renderSiteRows(this.sites_connecting)), this.sites_connected.length > 0 ? h("h2.connected", _("Xites")) : void 0, h("div.SiteList.connected", [
         this.renderSiteRows(this.sites_connected.slice(0, +(this.limit - 1) + 1 || 9e9)), this.sites_connected.length > this.limit ? h("a.site-list-more", {
           href: "#Show+more+connected+sites",
           onclick: this.handleSiteListMoreClick
@@ -384,13 +407,13 @@ class SiteList {
   }
 
   onSiteInfo(site_info) {
-    var ref, ref1;
-    if ((ref = this.item_list.items_bykey[site_info.address]) != null) {
-      ref.setRow(site_info);
-    }
-    if ((ref1 = this.merger_dups[site_info.address]) != null) {
-      ref1.setRow(site_info);
-    }
+    const site = this.sites_byaddress[site_info.address];
+    const latest = this.pending_rows && this.pending_rows.get(site_info.address);
+    site_info = retainSyncStatus(site_info, latest || (site && site.row));
+    if (this.pending_rows) this.pending_rows.set(site_info.address, site_info);
+    if (site) site.setRow(site_info);
+    const duplicate = this.merger_dups[site_info.address];
+    if (duplicate) duplicate.setRow(site_info);
     this.schedule_reorder = true;
     return Page.projector.scheduleRender();
   }

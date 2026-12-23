@@ -1003,7 +1003,8 @@ class FeedList {
       h("img", {src: "img/logo.png", height: 150}),
       h("h1", _("Welcome to EpixNet")),
       h("h2", _("Decentralization Without Compromise")),
-      h("div.served", [_("This xite currently served by "), h("b.peers", (Page.site_info["peers"] || "n/a")), _(" peers, without any central server.")])
+      // The registry count includes cached peers and this node.
+      h("div.served", [_("Known peers") + " ", h("b.peers", Page.site_info.peers || "n/a")])
     ].concat(this.xitesLite() ? [] : this.renderSiteTiles()));
   }
 

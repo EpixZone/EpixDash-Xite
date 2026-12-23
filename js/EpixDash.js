@@ -287,7 +287,18 @@ class EpixDash extends EpixFrame {
     }
   }
 
+  onCloseWebsocket() {
+    this.disconnected = true;
+    this.site_list.pending_rows = null;
+    this.projector.scheduleRender();
+  }
+
   onOpenWebsocket(e) {
+    // The wrapper suppresses the close notice on short interruptions,
+    // but still announces each new socket. Restore the all-Xite stream
+    // and its snapshot without reissuing any update commands.
+    if (this.site_list.subscribed) this.site_list.subscribe();
+    this.disconnected = false;
     // Subscribe to the node's server and announcer pushes. Without these the
     // health chip only ever showed the state it read at page load: the node
     // pushes setServerInfo on serverChanged (port check, tor/i2p phase, new
