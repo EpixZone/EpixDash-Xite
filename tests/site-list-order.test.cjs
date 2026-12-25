@@ -15,6 +15,7 @@ function siteList(orderby, sites) {
   };
   context.window = context;
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js/Site.js"), "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js/SiteList.js"), "utf8"), context, {
     filename: "js/SiteList.js"
   });
@@ -61,12 +62,18 @@ test("a merger sorts by its newest merged xite when ordered by date", () => {
   assert.equal(list.sites_byaddress.post.merged_stats.modified, now - 60);
 });
 
-test("a merger sorts by its group's summed peers when ordered by peers", () => {
+test("peer sorting counts connected hosts of the named Xite only", () => {
   const list = siteList("peers", fixture());
-  // post: 2 own + 3 from hub = 5, ties dash; both ahead of talk.
-  const result = order(list);
-  assert.deepEqual(result.slice(2), ["talk", "hub"]);
-  assert.deepEqual(result.slice(0, 2).sort(), ["dash", "post"]);
+  const {post, hub, talk, dash} = list.sites_byaddress;
+  post.row.connected_peers = 2;
+  hub.row.connected_peers = 3;
+  talk.row.connected_peers = 4;
+  dash.row.peers = 999;
+  assert.deepEqual(order(list), ["talk", "hub", "post", "dash"]);
+  assert.equal(post.merged_stats.peers, undefined);
+  post.row.connected_peers = 0;
+  dash.row.connected_peers = 1;
+  assert.deepEqual(order(list), ["talk", "hub", "dash", "post"]);
 });
 
 test("a merger without merged xites sorts by its own date", () => {

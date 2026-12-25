@@ -1,23 +1,23 @@
 (function() {
 
-// Sort keys. A merger with merged xites under it (merged_stats, set by
-// groupMergedSites) sorts as its group: newest update and summed peers.
+// The overview date includes child Xites. Each peer count covers its own row.
 function sortModified(site) {
   return (site.merged_stats ? site.merged_stats.modified : site.row.settings.modified) || 0;
-}
-
-function sortPeers(site) {
-  return site.merged_stats ? site.merged_stats.peers : Math.max(site.row.peers || 0, site.row.settings.peers || 0);
 }
 
 // The node also sends lightweight clone progress during user-file pulls.
 // Those events omit sync state and sometimes carry only settings.size.
 // A full snapshot, including one from an older node, replaces the state.
 function retainSyncStatus(row, previous) {
-  if (!previous || !previous.sync_status || row.event === undefined ||
+  if (!previous || row.event === undefined ||
       row.sync_status !== undefined || row.content_updated !== undefined) return row;
-  return Object.assign({sync_status: previous.sync_status, update_phase: previous.update_phase}, row, {
-    settings: Object.assign({serving: previous.settings.serving}, row.settings)
+  return Object.assign({
+    sync_status: previous.sync_status,
+    update_phase: previous.update_phase,
+    connected_peers: previous.connected_peers
+  }, row, {
+    settings: Object.assign({}, previous.settings, row.settings),
+    content: Object.assign({}, previous.content, row.content)
   });
 }
 
@@ -69,7 +69,10 @@ class SiteList {
   subscribe() {
     // Requests belong to the old socket. The snapshot supplies the state
     // of any ongoing work on the new connection.
-    for (const site of this.sites) site.update_request = null;
+    for (const site of this.sites) {
+      site.update_request = null;
+      delete site.row.connected_peers;
+    }
     this.subscribed = true;
     Page.cmd("channelJoinAllsite", {channel: "siteChanged"});
     this.update();
@@ -99,8 +102,7 @@ class SiteList {
   }
 
   sortRows(rows) {
-    // Mergers sort by the group overview their row shows (newest update,
-    // summed peers), so refresh the grouping before comparing.
+    // Refresh the group dates before comparing.
     this.classifySites();
     if (Page.settings.sites_orderby === "modified") {
       rows.sort(function(a, b) {
@@ -116,7 +118,7 @@ class SiteList {
       });
     } else {
       rows.sort(function(a, b) {
-        return sortPeers(b) - sortPeers(a);
+        return Site.connectedPeers(b.row) - Site.connectedPeers(a.row);
       });
     }
     return rows;
@@ -220,8 +222,7 @@ class SiteList {
         this.merged_orphans[site.row.content.merged_type].push(site);
       }
     }
-    // The merger's row becomes the group's overview line: newest update time
-    // across the group and the sum of everyone's peers. Size stays its own.
+    // Peer counts cannot be added across Xites hosted by the same nodes.
     ref1 = this.merged_children;
     for (name in ref1) {
       rows = ref1[name];
@@ -230,13 +231,11 @@ class SiteList {
         continue;
       }
       stats = {
-        modified: merger.row.settings.modified || 0,
-        peers: Math.max(merger.row.settings.peers || 0, merger.row.peers || 0)
+        modified: merger.row.settings.modified || 0
       };
       for (i = 0, len = rows.length; i < len; i++) {
         site = rows[i];
         stats.modified = Math.max(stats.modified, site.row.settings.modified || 0);
-        stats.peers += Math.max(site.row.settings.peers || 0, site.row.peers || 0);
       }
       merger.merged_stats = stats;
     }

@@ -1,0 +1,99 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+function fixture() {
+  const info = {network_status: {reachable: true}};
+  const Page = {params: {}, server_info: info, announcer_stats: {seed: {status: "announced"}}};
+  const ctx = vm.createContext({
+    Page, _: text => text, LogMixin: {}, setInterval() {},
+    document: {body: {className: ""}}, MutationObserver: class {observe() {}},
+    ChartTimeline: class {}, ChartBig: class {data_total = {}},
+    ChartWorld: class {}, XiteRank: class {}, StatList: class {},
+    h(tag, props, children) { return {tag, props, children: children ?? props}; }
+  });
+  ctx.window = ctx;
+  for (const name of ["Dashboard", "Chart", "NetworkStats"]) {
+    const file = path.join(__dirname, "..", "js", name + ".js");
+    vm.runInContext(fs.readFileSync(file, "utf8"), ctx, {filename: file});
+  }
+  const dash = Page.dashboard = Object.create(ctx.Dashboard.prototype);
+  const stats = new ctx.NetworkStats();
+  const tile = () => {
+    const [label, number, sub] = stats.renderKpis().children.find(node => node.props.key === "peers").children;
+    return [label.children[1], number.children, sub.children];
+  };
+  return {Page, info, dash, tile, chart: stats.chart_connections};
+}
+
+test("distinct live peers override socket counts and stale chart data, even at zero", () => {
+  const {info, dash, tile, chart} = fixture();
+  info.connections = 17;
+  info.connected_peers = 0;
+  assert.equal(dash.healthState().label, "Waiting for peers");
+  assert.deepEqual(tile(), ["Peers connected", "0", "Live"]);
+  chart.type_data = {connection: 0, peer: 200};
+  info.connected_peers = 4;
+  assert.equal(dash.healthState().label, "Online");
+  assert.deepEqual(tile(), ["Peers connected", "4", "Live"]);
+  assert.equal(chart.formatValue(chart.type_data), "0 at last sample");
+  assert.equal(chart.formatFacts(chart.type_data).find(f => f.label === "Known peers").value, "200");
+  chart.type_data.connection = 13;
+  info.connected_peers = 0;
+  assert.deepEqual(tile(), ["Peers connected", "0", "Live"]);
+});
+
+test("old nodes and incomplete samples never imply zero authenticated peers", () => {
+  const {info, dash, tile, chart} = fixture();
+  info.connections = 9;
+  chart.type_data = {peer: 22};
+  for (const value of [undefined, null, -1, 1.5, "3"]) {
+    info.connected_peers = value;
+    assert.equal(dash.connectedPeers(), null);
+    assert.equal(tile()[1], "–");
+  }
+  assert.equal(chart.formatValue(chart.type_data), null);
+  assert.equal(dash.healthState().label, "Online");
+  chart.type_data.connection = 3;
+  assert.deepEqual(tile(), ["Connections", "3", "Last sample"]);
+});
+
+test("Tor can carry live peers before the inbound onion is published", () => {
+  const {Page, info, dash, chart, tile} = fixture();
+  const tor = {enabled: true, reachable: false, status: "Bootstrapping"};
+  info.network_status = {reachable: false, tor};
+  info.connected_peers = 0;
+  assert.equal(dash.healthState().label, "Starting Tor…");
+  tor.status = "Failed";
+  assert.equal(dash.healthState().label, "Tor failed");
+  for (const status of ["Always", "OK"]) {
+    tor.status = status;
+    info.connected_peers = 3;
+    assert.equal(dash.healthState().label, "Online");
+    assert.equal(chart.formatFacts({}).find(f => f.key === "tor").value, "Online");
+    assert.equal(dash.torStat(tor).tag, "span.constat.ok-ink");
+    info.connected_peers = 0;
+    assert.equal(dash.healthState().label, "Waiting for peers");
+  }
+  Page.announcer_stats = {};
+  assert.equal(dash.healthState().label, "Waiting for trackers…");
+  info.connected_peers = 2;
+  assert.equal(dash.healthState().cause, "Waiting for trackers…");
+  Page.announcer_stats = {seed: {status: "error"}};
+  assert.equal(dash.healthState().label, "Online");
+  assert.equal(dash.healthState().cause, "0 of 1 trackers answering");
+  chart.type_data = {connection: 7};
+  info.offline = true;
+  assert.equal(dash.healthState().label, "Offline mode");
+  assert.equal(dash.connectedPeers(), null);
+  assert.equal(tile()[1], "–");
+  assert.equal(chart.formatFacts(chart.type_data).length, 0);
+  info.offline = false;
+  Page.disconnected = true;
+  assert.equal(dash.healthState().label, "Reconnecting…");
+  assert.equal(dash.connectedPeers(), null);
+  assert.equal(tile()[1], "–");
+  assert.equal(chart.formatFacts(chart.type_data).length, 0);
+});

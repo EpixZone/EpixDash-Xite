@@ -38,25 +38,24 @@ class NetworkStats {
       }
     ];
     this.chart_connections = new Chart();
-    this.chart_connections.title_key = "Connections";
+    this.chart_connections.title_key = "Connection history";
     this.chart_connections.chart_token = "out";
     this.chart_connections.type_names = ["peer", "peer_onion", "connection", "connection_onion", "connection_in", "connection_ping_avg", "connection_ping_min"];
     this.chart_connections.formatValue = function(type_data) {
-      if (type_data.peer == null) {
-        return null;
-      }
-      return "" + (type_data.connection || 0) + " " + _("of") + " " + type_data.peer + " " + _("peers");
+      return type_data.connection == null ? null : type_data.connection + " " + _("at last sample");
     };
     this.chart_connections.formatFacts = function(type_data) {
       var counts, facts, ns, pct;
       facts = [];
-      ns = Page.server_info ? Page.server_info.network_status : null;
+      const live = Page.dashboard.hasLiveInfo();
+      ns = live ? Page.dashboard.networkStatus() : null;
       if (ns && ns.tor && ns.tor.enabled) {
+        const ready = Page.dashboard.torReady(ns.tor);
         facts.push({
           key: "tor",
           label: "Tor",
-          ink: ns.tor.reachable ? "ok" : "warn",
-          value: ns.tor.reachable ? _("Connected") : _("Connecting…")
+          ink: ready ? "ok" : "warn",
+          value: ready ? _("Online") : (ns.tor.status || _("Connecting…"))
         });
       }
       if (ns && ns.i2p && ns.i2p.enabled) {
@@ -67,7 +66,7 @@ class NetworkStats {
           value: ns.i2p.reachable ? _("Connected") : _("Connecting…")
         });
       }
-      counts = Page.dashboard ? Page.dashboard.trackerCounts() : {ok: 0, total: 0};
+      counts = live ? Page.dashboard.trackerCounts() : {ok: 0, total: 0};
       if (counts.total > 0) {
         facts.push({
           key: "trackers",
@@ -83,21 +82,28 @@ class NetworkStats {
       // The connection-derived chips only once the chart db has answered -
       // zeros before that would just be wrong.
       if (type_data.peer != null) {
+        facts.push({key: "known", label: _("Known peers"), value: String(type_data.peer)});
+      }
+      if (type_data.peer_onion != null && type_data.connection_onion != null) {
         facts.push({
           key: "onion",
           label: _("Onion peers"),
-          value: (type_data.peer_onion || 0) + " · " + (type_data.connection_onion || 0) + " " + _("conn")
+          value: type_data.peer_onion + " · " + type_data.connection_onion + " " + _("conn")
         });
-        pct = type_data.connection ? Math.round((type_data.connection_in || 0) / type_data.connection * 100) : 0;
+      }
+      if (type_data.connection > 0 && type_data.connection_in != null) {
+        pct = Math.round(type_data.connection_in / type_data.connection * 100);
         facts.push({
           key: "incoming",
           label: _("Incoming"),
           value: pct + "%"
         });
+      }
+      if (type_data.connection_ping_avg != null && type_data.connection_ping_min != null) {
         facts.push({
           key: "ping",
           label: _("Ping"),
-          value: (type_data.connection_ping_avg || 0) + " ms · " + _("min") + " " + (type_data.connection_ping_min || 0) + " ms"
+          value: type_data.connection_ping_avg + " ms · " + _("min") + " " + type_data.connection_ping_min + " ms"
         });
       }
       return facts;
@@ -265,11 +271,10 @@ class NetworkStats {
     up = totals.file_bytes_sent;
     down = totals.file_bytes_recv;
     conn = this.chart_connections.type_data;
-    if (conn && conn.peer == null) {
-      // Chart db answered with a half-written batch; the tile shows its dim
-      // dash until the retry lands rather than "undefined of undefined".
-      conn = null;
-    }
+    const peers = Page.dashboard.connectedPeers();
+    // Old nodes only have historical socket counts, which can include
+    // multiple connections to the same peer.
+    const sampled = peers == null && Page.dashboard.hasLiveInfo() && conn && conn.connection != null;
     ratio = up != null ? this.formatRatio(up, down) : null;
     if (Page.params.date_added_to) {
       // Drilled into a historical window: say which one instead of claiming
@@ -298,9 +303,9 @@ class NetworkStats {
         sub: ratio != null ? _("upload / download") : null
       }, {
         key: "peers",
-        label: _("Peers connected"),
-        value: conn ? (conn.connection || 0) + " " + _("of") + " " + conn.peer : null,
-        sub: conn ? (conn.peer_onion || 0) + " " + _("onion") : null
+        label: sampled ? _("Connections") : _("Peers connected"),
+        value: sampled ? String(conn.connection) : peers != null ? String(peers) : null,
+        sub: sampled ? _("Last sample") : peers != null ? _("Live") : null
       }
     ];
     return h("div.kpis", kpis.map(this.renderKpi));

@@ -61,6 +61,23 @@ class Dashboard {
     return Page.server_info.network_status || {};
   }
 
+  hasLiveInfo() {
+    return !!Page.server_info && !Page.disconnected && !Page.server_info.offline;
+  }
+
+  // Only newer nodes report distinct authenticated peers.
+  connectedPeers() {
+    if (!this.hasLiveInfo()) return null;
+    const peers = Page.server_info.connected_peers;
+    return Number.isSafeInteger(peers) && peers >= 0 ? peers : null;
+  }
+
+  torReady(tor) {
+    // reachable requires a published inbound onion service. Outbound Tor
+    // can already be carrying peer traffic without one.
+    return tor && tor.enabled && (tor.reachable || tor.status === "Always" || tor.status === "OK");
+  }
+
   // Inline stroke icons (mockup set). Keyed by name so a state change swaps
   // the whole svg instead of maquette trying to morph mismatched children.
   icon(name, size) {
@@ -140,11 +157,24 @@ class Dashboard {
     if (this.port_checking || !Page.server_info.network_status) {
       return {ink: "", icon: "loader", label: _("Checking…"), cause: null};
     }
-    if (!Page.server_info.network_status.reachable) {
-      return {ink: "warn", icon: "warn", label: _("Limited"), cause: _("peers can't reach you")};
+    const peers = this.connectedPeers();
+    const ns = this.networkStatus();
+    if (!peers && !ns.reachable && ns.tor && ns.tor.enabled) {
+      if (ns.tor.status === "Bootstrapping") {
+        return {ink: "", icon: "loader", label: _("Starting Tor…"), cause: null};
+      }
+      if (ns.tor.status === "Failed") {
+        return {ink: "bad", icon: "err", label: _("Tor failed"), cause: null};
+      }
+    }
+    if (peers == null && !ns.reachable && !this.torReady(ns.tor)) {
+      return {ink: "warn", icon: "warn", label: _("Limited"), cause: _("Inbound connections unavailable")};
     }
     counts = this.trackerCounts();
     if (counts.total === 0) {
+      if (peers > 0) {
+        return {ink: "ok", icon: "check", label: _("Online"), cause: _("Waiting for trackers…")};
+      }
       return {ink: "", icon: "loader", label: _("Waiting for trackers…"), cause: null};
     }
     // The same bands the individual tracker rows use, applied to the share of
@@ -154,9 +184,15 @@ class Dashboard {
     // is healthy whatever the share works out to - see HEALTHY_TRACKER_FLOOR.
     percent = Math.round((counts.ok / counts.total) * 100);
     if (counts.ok >= HEALTHY_TRACKER_FLOOR || percent >= 75) {
+      if (peers === 0) {
+        return {ink: "", icon: "loader", label: _("Waiting for peers"), cause: null};
+      }
       return {ink: "ok", icon: "check", label: _("Online"), cause: null};
     }
     answering = counts.ok + _(" of ") + counts.total + _(" trackers answering");
+    if (peers > 0) {
+      return {ink: "ok", icon: "check", label: _("Online"), cause: answering};
+    }
     if (percent < 10) {
       return {ink: "bad", icon: "err", label: _("Bad"), cause: answering};
     }
@@ -369,8 +405,9 @@ class Dashboard {
     ns = Page.server_info.network_status;
     parts = [];
     if (ns && ns.tor && ns.tor.enabled) {
+      const ready = this.torReady(ns.tor);
       parts.push(h("span.sum-seg", {key: "tor"}, [
-        h("span.sum-ic", {classes: this.inkClasses(ns.tor.reachable ? "ok" : "warn")}, [this.icon(ns.tor.reachable ? "check" : "loader", 13)]),
+        h("span.sum-ic", {classes: this.inkClasses(ready ? "ok" : "warn")}, [this.icon(ready ? "check" : "loader", 13)]),
         h("span.sum-name", _("Tor"))
       ]));
     }
@@ -412,6 +449,8 @@ class Dashboard {
     }
     state = this.healthState();
     summary = this.renderMiniSummary();
+    const peers = this.connectedPeers();
+    const description = [state.label, peers != null ? _("Peers connected") + " " + peers : null, state.cause].filter(Boolean).join(" · ");
     // The chip icon reports the worst thing going on: red error when the
     // node has errors, amber warning when something needs attention, else a
     // wifi mark carrying the health state's own color (the spinner stays
@@ -428,17 +467,19 @@ class Dashboard {
     }
     return h("a.health-chip", {
       href: "#Health",
-      classes: {bounce: this.port_checking},
+      classes: {bounce: this.port_checking, "has-peers": peers != null},
       onclick: this.handleStripClick,
       "aria-haspopup": "true",
-      "aria-label": _("Network health") + " · " + state.label + (state.cause ? " · " + state.cause : ""),
-      title: state.cause ? state.label + " \u00B7 " + state.cause : state.label
+      "aria-label": _("Network health") + " · " + description,
+      title: description
     }, [
       h("span.sic", {classes: this.inkClasses(sic_ink)}, [
         this.icon(sic_icon, 18)
       ]),
       h("span.sstate", {classes: this.inkClasses(state.ink)}, state.label),
-      state.cause ? h("span.scause", state.cause) : null,
+      peers != null ? h("span.speers", peers + " " + (peers === 1 ? _("peer") : _("peers"))) : null,
+      // Online rows already include the tracker ratio in the mini summary.
+      state.cause && !peers ? h("span.scause", state.cause) : null,
       summary ? h("span.ssum", {"aria-hidden": "true"}, summary) : null,
       h("span.schev", [this.icon("chevR", 15)])
     ]);
@@ -529,8 +570,8 @@ class Dashboard {
     if (!t || !t.enabled) {
       return h("span.constat", [this.icon("off", 15), _("Off")]);
     }
-    if (t.reachable) {
-      if (t.always) {
+    if (this.torReady(t)) {
+      if (t.always || t.status === "Always") {
         return h("span.constat.ok-ink", [this.icon("check", 15), _("Online") + " · " + _("always")]);
       }
       return h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
@@ -560,7 +601,11 @@ class Dashboard {
 
   renderConnections() {
     var ns = this.networkStatus();
+    const peers = this.connectedPeers();
     return h("div.hcard.hcard-connections", [
+      peers != null ? this.connRow("peers", _("Peers connected"), h("span.constat", String(peers))) : null,
+      ns.reachable === false ?
+        this.connRow("inbound", _("Inbound connections"), h("span.constat.warn-ink", [this.icon("warn", 15), _("Unavailable")])) : null,
       this.connRow("clearnet", _("Clearnet"), this.clearnetStat(ns.clearnet), this.renderAddr(this.clearnetDetail(ns.clearnet))),
       this.connRow("tor", _("Tor"), this.torStat(ns.tor), this.renderAddr(ns.tor ? ns.tor.address : null)),
       this.connRow("i2p", _("I2P"), this.i2pStat(ns.i2p), this.renderAddr(ns.i2p ? ns.i2p.address : null))
@@ -730,7 +775,8 @@ class Dashboard {
   renderHealthScreen(state) {
     var si = Page.server_info;
     var ns = this.networkStatus();
-    var has_stats = !!(Page.announcer_info || Page.announcer_stats);
+    const live = this.hasLiveInfo();
+    var has_stats = live && !!(Page.announcer_info || Page.announcer_stats);
     var faq = Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#do-i-need-to-have-a-port-opened";
     // Exact old gating: no toggle on a read-only gateway; enable offered only
     // when Tor is running, disable only when already in always mode. The old
@@ -756,8 +802,8 @@ class Dashboard {
       h("div.sbody", [
         this.health_open ? this.renderSyncStatus() : null,
         this.renderWarningsSection(),
-        h("div.seclabel", _("Connections")),
-        this.renderConnections(),
+        live ? h("div.seclabel", _("Connections")) : null,
+        live ? this.renderConnections() : null,
         has_stats ? h("div.seclabel.seclabel-trackers", _("Trackers")) : null,
         has_stats ? this.renderTrackers() : null,
         h("div.hactions", [

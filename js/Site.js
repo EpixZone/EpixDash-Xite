@@ -184,8 +184,19 @@ class Site {
     return row.sync_status === "checked" ? "checked" : null;
   }
 
+  // A saved peer list includes this node and says nothing about active hosts.
+  static connectedPeers(row) {
+    if (!row || Page.disconnected || (Page.server_info && Page.server_info.offline) ||
+        (row.settings && row.settings.serving === false) || row.update_phase === "deleting") return 0;
+    const count = row.connected_peers;
+    // A disconnect can arrive just before its per-Xite update.
+    const total = Page.server_info && Page.server_info.connected_peers;
+    if (Number.isSafeInteger(total) && count > total) return 0;
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
+  }
+
   setRow(row) {
-    var base, base1, base2, base3, event, files_left, key, phase, prev_left, ref, val;
+    var base, base1, base2, event, files_left, key, phase, prev_left, ref, val;
     if (this.help_all_hold_until && Date.now() < this.help_all_hold_until) {
       row.settings.autodownloadoptional = this.help_all_value;
     }
@@ -202,9 +213,6 @@ class Site {
     }
     if ((base2 = row.settings).added == null) {
       base2.added = 0;
-    }
-    if ((base3 = row.settings).peers == null) {
-      base3.peers = 0;
     }
     // An update pass reaches us two ways: as an `event` on the push that
     // announces each step, and as `update_phase` on every siteInfo for as long
@@ -272,17 +280,9 @@ class Site {
         this.setMessage("");
       }
     } else if (row.bad_files > 0) {
-      if (row.peers <= 1) {
-        this.setMessage(_("No peers"), "error");
-      } else {
-        this.setMessage(row.bad_files + _(" file update failed"), "error");
-      }
+      this.setMessage(row.bad_files + _(" file update failed"), "error");
     } else if (row.content_updated === false) {
-      if (row.peers <= 1) {
-        this.setMessage(_("No peers"), "error");
-      } else {
-        this.setMessage(_("Update failed"), "error");
-      }
+      this.setMessage(_("Update failed"), "error");
     } else if (prev_left > 0 || (row.sync_status === "checked" && this.message_class === "error") ||
                (row.sync_status && row.sync_status !== "checked" && this.message_class === "done")) {
       // An empty task queue can also mean the transfer was deferred.
@@ -326,10 +326,10 @@ class Site {
 
   setUpdateOutcome(row, manual) {
     if (row.content_updated === false) {
-      return this.setMessage(row.peers <= 1 ? _("No peers") : _("Update failed"), "error");
+      return this.setMessage(_("Update failed"), "error");
     }
     if (row.bad_files > 0) {
-      return this.setMessage(row.peers <= 1 ? _("No peers") : row.bad_files + _(" file update failed"), "error");
+      return this.setMessage(row.bad_files + _(" file update failed"), "error");
     }
     // A generic push or a missed-event recovery can also say "updated".
     if (row.update_applied === true && (!row.sync_status || row.sync_status === "checked")) {
@@ -879,18 +879,16 @@ class Site {
   }
 
   render() {
-    var actions_open, merged_expander, merged_stats, now, peers_value, ref, stat_value;
+    var actions_open, merged_expander, merged_stats, now, ref, stat_value;
     now = Date.now() / 1000;
     merged_expander = this.renderMergedExpander();
-    // A merger's row is the group overview: the newest update time across
-    // the group and everyone's peers summed (own size). Its own numbers show
-    // on its individual line inside the expanded sublist.
+    // The date covers the group. The same peer may host several children,
+    // so the count always belongs to the Xite named on this row.
     merged_stats = merged_expander ? this.merged_stats : null;
     const badge = this.syncBadge();
     const message = badge ? badge.text : this.message;
     const style = badge ? badge.style : this.message_class;
     actions_open = Page.site_list != null && Page.site_list.open_actions_site === this;
-    peers_value = merged_stats ? merged_stats.peers : Math.max((this.row.settings.peers ? this.row.settings.peers : 0), this.row.peers);
     if (Page.settings.sites_orderby === "size") {
       stat_value = ((this.row.settings.size + (this.row.settings.size_optional || 0)) / 1024 / 1024).toFixed(1) + "MB";
     } else {
@@ -932,12 +930,7 @@ class Site {
             h("span.mic", {innerHTML: actionIcon("clock", 12)}),
             stat_value
           ]),
-          h("span.peers", {
-            title: this.checking ? _("Checking…") + " \u00B7 " + peers_value + _(" peers") : peers_value + _(" peers")
-          }, [
-            formatPeers(peers_value),
-            this.renderPeerGlyph()
-          ])
+          this.renderConnectedPeers()
         ]),
         // The message pill is pushed flush right on the meta line (margin-left:
         // auto) so it sits opposite the date instead of on top of it. It
@@ -973,16 +966,26 @@ class Site {
     }, [h("span.action-icon", {innerHTML: actionIcon(actions_open ? "chevronUp" : "dots", 20)})]), this.renderActions());
   }
 
-  // The person glyph, wrapped so a progress ring can circle it while the
-  // resync check walks the candidate peers. The ring overflows the glyph's
-  // 12px box (absolutely positioned), so the fixed-width peers column keeps
-  // its layout whether or not a check is running. Known progress fills the
-  // arc; unknown progress spins a short arc.
-  renderPeerGlyph() {
+  renderConnectedPeers() {
+    const count = Site.connectedPeers(this.row);
+    if (!count && !this.checking) return null;
+    const labels = [];
+    if (this.checking) labels.push(_("Checking…"));
+    if (count) labels.push(count + " " + (count === 1 ? _("connected peer hosting this Xite") : _("connected peers hosting this Xite")));
+    const label = labels.join(" · ");
+    return h("span.peers", {title: label, "aria-label": label}, [
+      count ? formatPeers(count) : null,
+      this.renderPeerGlyph(count)
+    ]);
+  }
+
+  // Keep the checking ring sized even when there is no person glyph.
+  renderPeerGlyph(count) {
     var progress = this.checking ? this.checking_progress : null;
     var known = progress != null;
     return h("span.mic.pring", {
       classes: {on: this.checking, spin: this.checking && !known},
+      styles: {width: "12px", height: "12px"},
       "aria-hidden": "true"
     }, [
       h("svg.pring-svg", {viewBox: "0 0 18 18"}, [
@@ -992,7 +995,7 @@ class Site {
           styles: {"stroke-dashoffset": known ? String(PRING_CIRC * (1 - progress)) : ""}
         })
       ]),
-      h("span.pglyph", {innerHTML: actionIcon("person", 12)})
+      count ? h("span.pglyph", {innerHTML: actionIcon("person", 12)}) : null
     ]);
   }
 

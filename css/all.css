@@ -1466,6 +1466,14 @@ code {
 	flex: none;
 }
 
+.health-chip .speers {
+	flex: none;
+	white-space: nowrap;
+	font-size: 13px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
 .health-chip .sstate,
 .health-chip .state,
 .health-chip .label {
@@ -5998,8 +6006,8 @@ code {
 		padding: 0 12px;
 	}
 
-	/* Phone: the mini summary and the chevron give way so the app title
-	   stays whole; the chip is still fully tappable. */
+	/* Keep the live count beside the status icon on phones. */
+	.health-chip.has-peers .sstate,
 	.health-chip .ssum,
 	.health-chip .summary,
 	.health-chip .schev,
@@ -6136,10 +6144,34 @@ code {
 
 }
 
-/* On narrow rows, keep the full sync status ahead of the peer count. */
+/* Narrow phone screens */
 @media screen and (max-width: 400px) {
+	/* Let the title use both lines to keep the count clear of the
+	   wrapper controls in the top right corner. */
+	.eyebrow:has(.health-chip.has-peers) .apptitle {
+		flex-shrink: 1;
+		white-space: normal;
+		line-height: 1.15;
+	}
+
+	.health-chip.has-peers {
+		flex: none;
+		padding: 0 5px;
+		gap: 4px;
+	}
+
+	.health-chip .speers {
+		font-size: 12px;
+	}
+
+	/* Use only the space the host count needs during a sync. */
 	#SiteList:not(.compact) .details:has(.message.visible) .peers {
-		display: none;
+		width: auto;
+		margin-left: 8px;
+	}
+
+	#SiteList:not(.compact) .details:has(.message.visible) .modified {
+		margin-right: 6px;
 	}
 }
 
