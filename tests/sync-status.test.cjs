@@ -39,28 +39,23 @@ function fixture() {
     list.update();
     calls.at(-1).cb(rows);
   };
-  function summary() {
-    const view = dashboard.renderSyncStatus();
-    if (!view) return null;
-    assert.equal(view.props.role, "status");
-    return Array.from(view.children).filter(Boolean).map(label => label.children);
-  }
-  return {Page, calls, list, head, dashboard, load, summary};
+  const statuses = () => Array.from(list.sites, site => site.syncStatus()).filter(Boolean).sort();
+  return {Page, calls, list, head, dashboard, load, statuses};
 }
 
 test("a reachable tracker and cached peers say nothing about checked Xites", () => {
-  const {Page, dashboard, load, summary} = fixture();
+  const {Page, dashboard, list, load, statuses} = fixture();
   load([row("talk", "waiting"), row("post", "checking"), row("hub", "updating"),
     row("done", "checked"), row("other", "failed"), row("paused", "checked", {settings: {serving: false}})]);
   assert.equal(dashboard.healthState().label, "Online");
-  assert.deepEqual(summary(), ["1/5 Xites checked", "1 checking", "1 updating", "1 waiting for peers", "1 failed"]);
+  assert.deepEqual(statuses(), ["checked", "checking", "failed", "updating", "waiting"]);
   Page.server_info.offline = true;
   assert.equal(dashboard.healthState().label, "Offline mode");
-  assert.equal(summary(), null);
+  assert.equal(list.sites[0].renderConnectedPeers(), null);
 });
 
 test("an early update-all waits for the list, skips paused rows and ignores command acknowledgements", () => {
-  const {calls, head, list, load, summary} = fixture();
+  const {calls, head, list, load, statuses} = fixture();
   head.handleUpdateAllClick();
   assert.equal(calls.length, 0);
   load([row("talk", "waiting"), row("post", "checked"), row("paused", undefined, {settings: {serving: false}})]);
@@ -70,16 +65,16 @@ test("an early update-all waits for the list, skips paused rows and ignores comm
   const talk = list.sites_byaddress.talk;
   const request = updates.find(call => call.params.address === "talk");
   request.cb("Updated");
-  assert.deepEqual(summary(), ["0/2 Xites checked", "2 queued"]);
+  assert.deepEqual(statuses(), ["queued", "queued"]);
   const done = {event: ["updated", true], update_applied: true};
   list.onSiteInfo(row("talk", "checked", done));
-  assert.equal(talk.syncBadge().text, "Queued");
+  assert.equal(talk.syncBadge().icon, "queue");
   list.onSiteInfo(row("talk", "checking", {event: ["checking", true]}));
-  assert.equal(talk.syncBadge().text, "Checking…");
+  assert.equal(talk.syncBadge().icon, "ring");
   list.onSiteInfo(row("talk", "checked", {...done, update_applied: false, update_request_id: request.params.update_request_id}));
   assert.equal(talk.message, "Checked");
   updates.find(call => call.params.address === "post").cb({error: "cannot sync"});
-  assert.deepEqual(summary(), ["1/2 Xites checked", "1 failed"]);
+  assert.deepEqual(statuses(), ["checked", "failed"]);
   assert.equal(list.sites_byaddress.post.syncBadge().text, "Update failed");
 });
 
@@ -88,7 +83,7 @@ test("only a confirmed change may flash Updated, even after a retry or a drained
   load([row("talk", "checking", {tasks: 2})]);
   const site = list.sites[0];
   site.setRow(row("talk", "waiting"));
-  assert.equal(site.syncBadge().text, "Waiting for peers");
+  assert.equal(site.syncBadge().icon, "queue");
   assert.notEqual(site.message_class, "done");
   site.handleUpdateClick();
   const first = calls.at(-1);
@@ -107,21 +102,21 @@ test("only a confirmed change may flash Updated, even after a retry or a drained
 });
 
 test("a collapsed merger reports a failed hub while only counting real rows", () => {
-  const {list, load, summary} = fixture();
+  const {list, load, statuses} = fixture();
   load([row("post", "checked", {settings: {serving: true, permissions: ["Merger:Social"]}}),
     row("hub", "failed", {content: {title: "Hub", merged_type: "Social"}})]);
   assert.equal(list.sites_byaddress.post.syncBadge().text, "Update failed");
-  assert.deepEqual(summary(), ["1/2 Xites checked", "1 failed"]);
+  assert.deepEqual(statuses(), ["checked", "failed"]);
 });
 
 test("an old in-flight snapshot cannot undo a push and old nodes still update without tokens", () => {
-  const {calls, list, load, summary} = fixture();
+  const {calls, list, load, statuses} = fixture();
   list.update();
   list.onSiteInfo(row("talk", "checked"));
   calls.at(-1).cb([row("talk", "waiting")]);
-  assert.deepEqual(summary(), ["1/1 Xites checked"]);
+  assert.deepEqual(statuses(), ["checked"]);
   load([row("legacy")]);
-  assert.equal(summary(), null);
+  assert.deepEqual(statuses(), []);
   const site = list.sites[0];
   site.handleUpdateClick();
   assert.deepEqual({...calls.at(-1).params}, {address: "legacy"});
@@ -132,7 +127,7 @@ test("an old in-flight snapshot cannot undo a push and old nodes still update wi
 });
 
 test("reduced file progress keeps a row in the check and preserves its request", () => {
-  const {calls, list, summary} = fixture();
+  const {calls, list, statuses} = fixture();
   const progress = () => ({
     address: "talk", event: ["file_added", "data/users/a/content.json"],
     settings: {size: 0}, content: {}, tasks: 0
@@ -140,7 +135,7 @@ test("reduced file progress keeps a row in the check and preserves its request",
   list.update();
   list.onSiteInfo(progress());
   calls.at(-1).cb([row("talk", "waiting")]);
-  assert.deepEqual(summary(), ["0/1 Xites checked", "1 waiting for peers"]);
+  assert.deepEqual(statuses(), ["waiting"]);
   const site = list.sites[0];
   site.requestUpdate();
   const id = calls.at(-1).params.update_request_id;
@@ -148,7 +143,7 @@ test("reduced file progress keeps a row in the check and preserves its request",
   list.onSiteInfo(progress());
   assert.equal(site.row.update_phase, "checking");
   assert.equal(site.update_request.id, id);
-  assert.deepEqual(summary(), ["0/1 Xites checked", "1 checking"]);
+  assert.deepEqual(statuses(), ["checking"]);
   list.onSiteInfo(row("talk", "checked", {event: ["updated", true], update_applied: false, update_request_id: id}));
   assert.equal(site.message, "Checked");
 });

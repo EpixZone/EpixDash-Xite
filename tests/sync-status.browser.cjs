@@ -69,73 +69,70 @@ for (const width of [320, 390, 1280]) {
     });
     await page.goto("http://localhost/");
     const frame = page.frames().find(frame => frame.parentFrame());
-    const summary = frame.locator(".sync-status");
-    const until = async text => {
-      try {
-        await summary.filter({hasText: text}).waitFor({state:"visible", timeout:5000});
-      } catch (e) {
-        throw new Error([e.message, ...errors, await frame.locator("body").innerText()].join("\n"));
-      }
+    const visible = selector => frame.locator(selector).first().waitFor({state:"visible", timeout:6000});
+    const header = frame.locator(".health-chip .sstate");
+    const checkLayout = async () => {
       assert.equal(await frame.evaluate(() => innerWidth), width);
       assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      const clipped = await frame.locator(".sync-status, .message.visible").evaluateAll(nodes =>
+      assert.equal(await frame.locator(".sync-status, .health-chip .speers").count(), 0);
+      assert.doesNotMatch(await frame.locator("#SiteList").innerText(), /checking|waiting for peers|queued/i);
+      const clipped = await frame.locator(".health-chip, .message.visible").evaluateAll(nodes =>
         nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.innerText));
       assert.deepEqual(clipped, []);
     };
-    await until("3 waiting for peers");
-    assert.equal(await frame.locator(".health-chip .sstate").textContent(), "Online");
+    await visible('.peers[title="Waiting for peers"] .queue');
+    assert.equal(await frame.locator(".queue").count(), 3);
+    assert.equal(await frame.locator(".pglyph").count(), 0);
+    await checkLayout();
     const activate = selector => width < 500 ? frame.locator(selector).tap() : frame.locator(selector).click();
     await activate('[href="#Menu"]');
     await activate('[href="#UpdateAll"]');
-    await until("3 queued");
+    await visible('.peers[title="Queued"] .queue');
+    assert.equal(await frame.locator(".queue").count(), 3);
+    await checkLayout();
     assert.equal(await frame.locator(".message.visible.done").count(), 0);
     await page.evaluate(() => {
       statusFor("dash", "checked", {event:["updated", true], update_applied:false, ...requests.find(r => r.address === "dash")});
       statusFor("talk", "checking", {event:["checking", true]});
       statusFor("post", "failed", {event:["updated", true], content_updated:false, ...requests.find(r => r.address === "post")});
     });
-    await until("1/3 Xites checked");
-    assert.match(await summary.innerText(), /1 checking/);
-    assert.match(await summary.innerText(), /1 failed/);
+    await visible('[data-key="talk"] .pring.on.spin');
+    await checkLayout();
     assert.equal(await frame.locator('[data-key="post"] .message.visible').innerText().then(text => text.toLowerCase()), "update failed");
     await page.evaluate(() => statusFor("talk", "checked", {
       event:["updated", true], update_applied:true, ...requests.find(r => r.address === "talk")
     }));
-    await until("2/3 Xites checked");
+    await visible(".message.done.visible");
     assert.equal(await frame.locator(".message.done.visible").count(), 1);
     await activate(".health-chip");
-    await until("1 failed");
+    await visible(".health-back");
+    await checkLayout();
     await activate(".health-back");
     await page.evaluate(() => push("wrapperClosedWebsocket"));
-    await summary.waitFor({state:"hidden"});
+    await header.filter({hasText:"Reconnecting"}).waitFor({state:"attached"});
     await page.evaluate(() => {
       rows.find(row => row.address === "post").sync_status = "waiting";
       push("wrapperOpenedWebsocket");
     });
-    await until("1 waiting for peers");
+    await visible('[data-key="post"] .queue');
     assert.equal(await page.evaluate(() => subscriptions), 2);
     // Brief outages can produce an open without a preceding close.
     await page.evaluate(() => {
       rows.find(row => row.address === "post").sync_status = "checked";
       push("wrapperOpenedWebsocket");
     });
-    await until("3/3 Xites checked");
+    await frame.locator(".queue").waitFor({state:"detached", timeout:3000});
     assert.equal(await page.evaluate(() => subscriptions), 3);
     assert.equal(await page.evaluate(() => requests.length), 3);
-    const count = frame.locator(".health-chip .speers");
-    assert.equal(await count.count(), 0);
-    const expectCount = async n => {
+    const expectNetwork = async n => {
       await page.evaluate(peers => peerCount(peers), n);
-      const text = n + (n === 1 ? " peer" : " peers");
-      await count.filter({hasText: text}).waitFor({timeout:3000});
-      assert.equal(await count.textContent(), text);
-      assert.equal(await frame.locator(".health-chip").evaluate(el => el.scrollWidth <= el.clientWidth), true);
-      assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      const text = n ? "Tor" : "Connecting…";
+      await header.filter({hasText: text}).waitFor({state:"attached", timeout:5000});
+      assert.equal(await frame.locator(".health-chip").textContent(), text);
+      await checkLayout();
     };
-    await expectCount(0);
-    assert.equal(await frame.locator(".health-chip .sstate").textContent(), "Waiting for peers");
-    await expectCount(12);
-    assert.equal(await frame.locator(".health-chip .sstate").textContent(), "Online");
+    await expectNetwork(0);
+    await expectNetwork(12);
     // The 11 saved peers in each row are independent of live hosting.
     const hosts = frame.locator('[data-key="post"] .peers');
     assert.equal(await hosts.count(), 0);
@@ -145,14 +142,19 @@ for (const width of [320, 390, 1280]) {
     assert.equal(await frame.locator('[data-key="talk"] .peers').count(), 0);
     for (const phase of ["checking", "updating"]) {
       await page.evaluate(phase => statusFor("post", phase, {connected_peers: 2}), phase);
-      await until("1 " + phase);
       const message = frame.locator('[data-key="post"] .message.visible');
-      await message.waitFor({state:"visible", timeout:3000});
+      if (phase === "checking") {
+        await visible('[data-key="post"] .pring.on.spin .pglyph');
+        assert.equal(await message.count(), 0);
+      } else {
+        await message.waitFor({state:"visible", timeout:3000});
+      }
+      await checkLayout();
       const box = await hosts.boundingBox();
-      const pill = await message.boundingBox();
-      const glyph = await hosts.locator(".pring").boundingBox();
+      const pill = phase === "updating" ? await message.boundingBox() : null;
+      const glyph = await hosts.locator(".pglyph").boundingBox();
       assert.ok(box && glyph && glyph.width > 0, "host count and icon stay visible during " + phase);
-      assert.ok(pill.x + pill.width <= box.x && box.x + box.width <= width);
+      assert.ok((!pill || pill.x + pill.width <= box.x) && box.x + box.width <= width);
       assert.equal(await hosts.evaluate(el => {
         const details = el.closest(".details");
         return details.scrollWidth <= details.clientWidth;
@@ -160,12 +162,12 @@ for (const width of [320, 390, 1280]) {
     }
     await page.evaluate(() => statusFor("post", "checked", {connected_peers: 0}));
     await hosts.waitFor({state: "detached", timeout: 3000});
-    assert.equal(await count.textContent(), "12 peers");
+    assert.equal(await header.textContent(), "Tor");
     await activate(".health-chip");
     const card = frame.locator(".hcard-connections");
     await card.waitFor({state:"visible"});
     assert.match(await card.innerText(), /Peers connected\s*12/);
-    assert.match(await card.innerText(), /Inbound connections\s*Unavailable/);
+    assert.doesNotMatch(await card.innerText(), /Inbound connections/);
     assert.match(await card.innerText(), /Tor\s*Online · always/);
     await activate(".health-back");
     if (width < 500) await activate('[href="#Menu"]');
@@ -173,12 +175,14 @@ for (const width of [320, 390, 1280]) {
     const tile = frame.locator(".stattile").filter({hasText:"Peers connected"}).locator(".v");
     await frame.locator(".Chart .pval").filter({hasText:"0 at last sample"}).waitFor({timeout:3000});
     assert.equal(await tile.innerText(), "12");
-    await expectCount(1);
+    await page.evaluate(() => peerCount(1));
+    await tile.filter({hasText: /^1$/}).waitFor();
     assert.equal(await tile.innerText(), "1");
-    await expectCount(0);
+    await page.evaluate(() => peerCount(0));
+    await tile.filter({hasText: /^0$/}).waitFor();
     assert.equal(await tile.innerText(), "0");
     await page.evaluate(() => push("wrapperClosedWebsocket"));
-    await count.waitFor({state:"hidden", timeout:3000});
+    await tile.filter({hasText: "–"}).waitFor({timeout:3000});
     assert.equal(await tile.innerText(), "–");
     assert.equal(await frame.locator(".Chart .fact").filter({hasText:"Tor"}).count(), 0);
     assert.deepEqual(errors, []);

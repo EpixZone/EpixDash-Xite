@@ -15,6 +15,7 @@ var ICON_PATHS = {
   upgrade: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   chevronUp: '<path d="M6 14.5l6-6 6 6"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  hourglass: '<path d="M5 3h14M5 21h14M7 3v4c0 2 3 3 5 5s5 3 5 5v4M17 3v4c0 2-3 3-5 5s-5 3-5 5v4M9 17h6"/>',
   person: '<circle cx="12" cy="8" r="3.4"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/>',
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.9 13h9.2l.9-13M10 11v5.5M14 11v5.5"/>'
 };
@@ -267,13 +268,8 @@ class Site {
       // Verifying/staging has nothing countable, so no bar - better absent
       // than invented.
       this.setMessage(_("Updating..."));
-    } else if (event === "checking" || phase === "checking") {
-      // Asking peers whether anything is newer. Nothing is known to be wrong
-      // yet, so this is deliberately quiet - it is not news: no pill, just a
-      // progress ring around the peer glyph. The ring is its walk through
-      // the candidate peers - the honest reason this state takes as long as
-      // it does. A pill from before the check retires the way it did when
-      // the "Checking…" pill replaced it.
+    } else if (event === "checking" || phase === "checking" || row.sync_status === "checking") {
+      // A snapshot can reach a newly opened page without the initial event.
       this.checking = true;
       this.checking_progress = val;
       if (this.message_visible && this.message_class !== "checking") {
@@ -872,9 +868,9 @@ class Site {
     if (statuses.includes("failed")) return {text: _("Update failed"), style: "error"};
     if (this.filesLeft(this.row) || this.row.update_phase === "deleting") return null;
     if (statuses.includes("updating")) return {text: _("Updating..."), style: ""};
-    if (statuses.includes("checking")) return {text: _("Checking…"), style: "checking"};
-    if (statuses.includes("queued")) return {text: _("Queued"), style: "checking"};
-    if (statuses.includes("waiting")) return {text: _("Waiting for peers"), style: "checking"};
+    if (statuses.includes("checking")) return {icon: "ring", text: _("Checking…")};
+    if (statuses.includes("queued")) return {icon: "queue", text: _("Queued")};
+    if (statuses.includes("waiting")) return {icon: "queue", text: _("Waiting for peers")};
     return null;
   }
 
@@ -885,7 +881,9 @@ class Site {
     // The date covers the group. The same peer may host several children,
     // so the count always belongs to the Xite named on this row.
     merged_stats = merged_expander ? this.merged_stats : null;
-    const badge = this.syncBadge();
+    const status = this.syncBadge();
+    const icon = status && status.icon ? status : null;
+    const badge = icon ? null : status;
     const message = badge ? badge.text : this.message;
     const style = badge ? badge.style : this.message_class;
     actions_open = Page.site_list != null && Page.site_list.open_actions_site === this;
@@ -930,14 +928,14 @@ class Site {
             h("span.mic", {innerHTML: actionIcon("clock", 12)}),
             stat_value
           ]),
-          this.renderConnectedPeers()
+          this.renderConnectedPeers(icon)
         ]),
         // The message pill is pushed flush right on the meta line (margin-left:
         // auto) so it sits opposite the date instead of on top of it. It
         // shrinks with an ellipsis when the row is too narrow for both.
         h("div.message", {
           classes: {
-            visible: !!badge || this.message_visible,
+            visible: !icon && (!!badge || this.message_visible),
             fading: !badge && this.message_fading,
             done: style === 'done',
             error: style === 'error',
@@ -966,25 +964,29 @@ class Site {
     }, [h("span.action-icon", {innerHTML: actionIcon(actions_open ? "chevronUp" : "dots", 20)})]), this.renderActions());
   }
 
-  renderConnectedPeers() {
+  renderConnectedPeers(status = this.syncBadge()) {
+    if (Page.disconnected || Page.server_info?.offline || !this.row.settings.serving) return null;
     const count = Site.connectedPeers(this.row);
-    if (!count && !this.checking) return null;
+    const queued = status?.icon === "queue";
+    const checking = !queued && (this.checking || status?.icon === "ring");
+    if (!count && !checking && !queued) return null;
     const labels = [];
-    if (this.checking) labels.push(_("Checking…"));
+    if (queued) labels.push(status.text);
+    if (checking) labels.push(_("Checking…"));
     if (count) labels.push(count + " " + (count === 1 ? _("connected peer hosting this Xite") : _("connected peers hosting this Xite")));
     const label = labels.join(" · ");
-    return h("span.peers", {title: label, "aria-label": label}, [
+    return h("span.peers", {title: label, "aria-label": label, role: "img"}, [
+      queued ? h("span.mic.queue", {innerHTML: actionIcon("hourglass", 16)}) : null,
       count ? formatPeers(count) : null,
-      this.renderPeerGlyph(count)
+      count || checking ? this.renderPeerGlyph(count, checking) : null
     ]);
   }
 
-  // Keep the checking ring sized even when there is no person glyph.
-  renderPeerGlyph(count) {
-    var progress = this.checking ? this.checking_progress : null;
+  renderPeerGlyph(count, checking) {
+    var progress = checking ? this.checking_progress : null;
     var known = progress != null;
     return h("span.mic.pring", {
-      classes: {on: this.checking, spin: this.checking && !known},
+      classes: {on: checking, spin: checking && !known},
       styles: {width: "12px", height: "12px"},
       "aria-hidden": "true"
     }, [

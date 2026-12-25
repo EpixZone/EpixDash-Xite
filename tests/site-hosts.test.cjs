@@ -101,3 +101,21 @@ test("file progress preserves the count and an explicit zero beats an older snap
   list.subscribe();
   assert.equal(site.renderConnectedPeers(), null);
 });
+
+test("a waiting row shows the hourglass, then a measured check uses the peer ring", () => {
+  const {load} = fixture();
+  const site = load(row(0, {sync_status: "waiting"}));
+  const waiting = site.renderConnectedPeers();
+  assert.ok(find(waiting, "span.mic.queue"));
+  assert.equal(find(waiting, "span.pglyph"), null);
+  assert.equal(find(waiting, "span.mic.pring"), null);
+  assert.equal(waiting.properties["aria-label"], "Waiting for peers");
+  site.setRow(row(2, {sync_status: "checking", progress: {done: 1, total: 2}}));
+  const check = site.renderConnectedPeers();
+  assert.equal(find(check, "span.mic.queue"), null);
+  assert.ok(find(check, "span.pglyph"));
+  assert.equal(find(check, "span.mic.pring").properties.classes.spin, false);
+  assert.equal(Number(find(check, "circle.pring-fg").properties.styles["stroke-dashoffset"]), 21.99);
+  site.setRow(row(2));
+  assert.equal(find(site.renderConnectedPeers(), "span.mic.pring").properties.classes.on, false);
+});

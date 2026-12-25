@@ -199,36 +199,6 @@ class Dashboard {
     return {ink: "warn", icon: "warn", label: _("Degraded"), cause: answering};
   }
 
-  renderSyncStatus() {
-    if (Page.disconnected || Page.server_info.offline || !Page.site_list.loaded) {
-      return null;
-    }
-    // Count each registration once, including collapsed hubs. Filters,
-    // duplicate merger rows and the number of known peers do not affect it.
-    const counts = {checked: 0, checking: 0, updating: 0, waiting: 0, queued: 0, failed: 0};
-    let total = 0;
-    for (const site of Page.site_list.sites) {
-      const status = site.syncStatus();
-      if (status) {
-        counts[status]++;
-        total++;
-      }
-    }
-    if (!total) return null; // Older nodes have no per-Xite sync status.
-    const label = (status, text) => counts[status] ? h("span", {
-      key: status,
-      classes: this.inkClasses(status === "failed" ? "bad" : "")
-    }, counts[status] + " " + text.toLowerCase()) : null;
-    return h("div.sync-status", {role: "status", "aria-atomic": "true"}, [
-      h("strong", counts.checked + "/" + total + " " + _("Xites checked")),
-      label("checking", _("Checking")),
-      label("updating", _("Updating")),
-      label("queued", _("Queued")),
-      label("waiting", _("Waiting for peers")),
-      label("failed", _("Failed"))
-    ]);
-  }
-
   handleEnableAlwaysTorClick() {
     return Page.cmd("configSet", ["tor", "always"], (res) => {
       Page.cmd("wrapperNotification", ["done", "Tor Always selected. Restart EpixNet to apply it to node connections.<br>Check your browser's separate proxy settings; this does not guarantee anonymity."]);
@@ -395,62 +365,24 @@ class Dashboard {
     return warnings;
   }
 
-  // "Tor ok, I2P connecting, 7/9 announced" at a glance. Clearnet lives in the
-  // health screen only. Hidden entirely in offline mode.
-  renderMiniSummary() {
-    var ns, counts, parts, out, i;
-    if (Page.disconnected || Page.server_info.offline) {
-      return null;
-    }
-    ns = Page.server_info.network_status;
-    parts = [];
-    if (ns && ns.tor && ns.tor.enabled) {
-      const ready = this.torReady(ns.tor);
-      parts.push(h("span.sum-seg", {key: "tor"}, [
-        h("span.sum-ic", {classes: this.inkClasses(ready ? "ok" : "warn")}, [this.icon(ready ? "check" : "loader", 13)]),
-        h("span.sum-name", _("Tor"))
-      ]));
-    }
-    if (ns && ns.i2p && ns.i2p.enabled) {
-      parts.push(h("span.sum-seg", {key: "i2p"}, [
-        h("span.sum-ic", {classes: this.inkClasses(ns.i2p.reachable ? "ok" : "warn")}, [this.icon(ns.i2p.reachable ? "check" : "loader", 13)]),
-        h("span.sum-name", _("I2P"))
-      ]));
-    }
-    if (Page.announcer_info || Page.announcer_stats) {
-      counts = this.trackerCounts();
-      // "0/0" while every tracker is still queued or announcing says nothing;
-      // the chip's own label already reads "Waiting for trackers" then.
-      if (counts.total > 0) {
-        parts.push(h("span.sum-seg.sum-trackers", {key: "trackers"}, counts.ok + "/" + counts.total));
-      }
-    }
-    if (!parts.length) {
-      return null;
-    }
-    // "Tor . I2P . 7/9": middle-dot separators between the segments.
-    out = [];
-    for (i = 0; i < parts.length; i++) {
-      if (i > 0) {
-        out.push(h("span.sep", {key: "sep" + i}, "·"));
-      }
-      out.push(parts[i]);
-    }
-    return out;
+  // Keep diagnostics in Network Health. The header names available routes.
+  networkNames() {
+    const ns = this.networkStatus();
+    const names = [];
+    if (this.torReady(ns.tor)) names.push(_("Tor"));
+    if (ns.i2p && ns.i2p.enabled && ns.i2p.reachable) names.push(_("I2P"));
+    if (ns.clearnet && ns.clearnet.enabled && ns.clearnet.reachable) names.push(_("Clearnet"));
+    return names;
   }
 
-  // The health element rides on the header line (Head renders it), so it
-  // costs no vertical space of its own. The cause line drops here - it is
-  // the first thing the health screen says.
   renderHeaderHealth() {
-    var state, summary, sic_icon, sic_ink;
-    if (!Page.server_info) {
-      return null;
-    }
-    state = this.healthState();
-    summary = this.renderMiniSummary();
-    const peers = this.connectedPeers();
-    const description = [state.label, peers != null ? _("Peers connected") + " " + peers : null, state.cause].filter(Boolean).join(" · ");
+    var sic_icon, sic_ink;
+    if (!Page.server_info) return null;
+    const state = this.healthState();
+    const networks = this.hasLiveInfo() && this.connectedPeers() !== 0 ? this.networkNames() : [];
+    const label = networks.length ? networks.join(" · ") :
+      (state.label === _("Waiting for peers") ? _("Connecting…") : state.label);
+    const description = [_("Network health"), state.label, ...networks].join(" · ");
     // The chip icon reports the worst thing going on: red error when the
     // node has errors, amber warning when something needs attention, else a
     // wifi mark carrying the health state's own color (the spinner stays
@@ -467,20 +399,16 @@ class Dashboard {
     }
     return h("a.health-chip", {
       href: "#Health",
-      classes: {bounce: this.port_checking, "has-peers": peers != null},
+      classes: {bounce: this.port_checking},
       onclick: this.handleStripClick,
       "aria-haspopup": "true",
-      "aria-label": _("Network health") + " · " + description,
+      "aria-label": description,
       title: description
     }, [
       h("span.sic", {classes: this.inkClasses(sic_ink)}, [
         this.icon(sic_icon, 18)
       ]),
-      h("span.sstate", {classes: this.inkClasses(state.ink)}, state.label),
-      peers != null ? h("span.speers", peers + " " + (peers === 1 ? _("peer") : _("peers"))) : null,
-      // Online rows already include the tracker ratio in the mini summary.
-      state.cause && !peers ? h("span.scause", state.cause) : null,
-      summary ? h("span.ssum", {"aria-hidden": "true"}, summary) : null,
+      h("span.sstate", {classes: this.inkClasses(state.ink)}, label),
       h("span.schev", [this.icon("chevR", 15)])
     ]);
   }
@@ -604,8 +532,6 @@ class Dashboard {
     const peers = this.connectedPeers();
     return h("div.hcard.hcard-connections", [
       peers != null ? this.connRow("peers", _("Peers connected"), h("span.constat", String(peers))) : null,
-      ns.reachable === false ?
-        this.connRow("inbound", _("Inbound connections"), h("span.constat.warn-ink", [this.icon("warn", 15), _("Unavailable")])) : null,
       this.connRow("clearnet", _("Clearnet"), this.clearnetStat(ns.clearnet), this.renderAddr(this.clearnetDetail(ns.clearnet))),
       this.connRow("tor", _("Tor"), this.torStat(ns.tor), this.renderAddr(ns.tor ? ns.tor.address : null)),
       this.connRow("i2p", _("I2P"), this.i2pStat(ns.i2p), this.renderAddr(ns.i2p ? ns.i2p.address : null))
@@ -800,7 +726,6 @@ class Dashboard {
         ])
       ]),
       h("div.sbody", [
-        this.health_open ? this.renderSyncStatus() : null,
         this.renderWarningsSection(),
         live ? h("div.seclabel", _("Connections")) : null,
         live ? this.renderConnections() : null,
@@ -840,7 +765,6 @@ class Dashboard {
       warnings = this.getWarnings();
       state = this.healthState();
       return h("div#Dashboard", [
-        this.health_open ? null : this.renderSyncStatus(),
         this.renderChips(warnings),
         // Scrim behind the health drawer: the dashboard stays visible
         // through it, and clicking it closes - same pattern as the

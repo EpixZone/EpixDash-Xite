@@ -834,41 +834,6 @@ code {
 	margin: 0 16px;
 }
 
-/* Status stays readable when the phone header only has room for an icon. */
-.sync-status {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 3px 16px;
-	padding: 8px 12px;
-	margin-bottom: 8px;
-	border-radius: var(--epix-radius-md);
-	background: var(--epix-surface-2);
-	color: var(--epix-text-mid);
-	font-size: 13px;
-	line-height: 1.4;
-	font-variant-numeric: tabular-nums;
-}
-
-.sync-status strong {
-	color: var(--epix-text);
-	font-weight: 600;
-}
-
-.sync-status .bad-ink {
-	color: var(--epix-text);
-}
-
-.sync-status .bad-ink::before {
-	content: "";
-	display: inline-block;
-	width: 7px;
-	height: 7px;
-	margin-right: 5px;
-	border-radius: 50%;
-	background: var(--epix-danger);
-}
-
 #Dashboard .menu {
 	z-index: 30;
 }
@@ -1466,14 +1431,6 @@ code {
 	flex: none;
 }
 
-.health-chip .speers {
-	flex: none;
-	white-space: nowrap;
-	font-size: 13px;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}
-
 .health-chip .sstate,
 .health-chip .state,
 .health-chip .label {
@@ -1484,48 +1441,6 @@ code {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	min-width: 0;
-}
-
-.health-chip .scause,
-.health-chip .cause {
-	font-size: 12px;
-	color: var(--epix-text-mid);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	min-width: 0;
-}
-
-.health-chip .scause::before,
-.health-chip .cause::before {
-	content: "\00B7";
-	color: var(--epix-text-low);
-	padding-right: 5px;
-}
-
-.health-chip .ssum,
-.health-chip .summary {
-	font-size: 12px;
-	color: var(--epix-text-mid);
-	white-space: nowrap;
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	flex: none;
-	padding-left: 2px;
-}
-
-.health-chip .ssum .sep,
-.health-chip .summary .sep {
-	color: var(--epix-text-low);
-	padding: 0 1px;
-}
-
-.health-chip .ssum .sum-seg,
-.health-chip .summary .sum-seg {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
 }
 
 .health-chip .schev,
@@ -2594,6 +2509,11 @@ code {
    Known progress fills the arc clockwise from the top; unknown progress
    (nothing countable yet) spins a short arc. */
 
+.SiteList .site .inner .details .queue {
+	opacity: 1;
+	color: var(--epix-text-mid);
+}
+
 .SiteList .site .inner .details .pring {
 	position: relative;
 	transition: opacity 0.3s ease;
@@ -2640,11 +2560,14 @@ code {
 	transition: stroke-dashoffset 0.5s ease;
 }
 
-.SiteList .site .inner .details .pring.spin .pring-svg {
-	animation: working-spin 1s linear infinite;
+/* Move the arc inside the fixed SVG box so it never clips the row. */
+@keyframes peer-check {
+	from { stroke-dashoffset: 0; }
+	to { stroke-dashoffset: -43.98; }
 }
 
 .SiteList .site .inner .details .pring.spin .pring-fg {
+	animation: peer-check 1s linear infinite;
 	stroke-dasharray: 12 31.98;
 	stroke-dashoffset: 0;
 	transition: none;
@@ -5847,12 +5770,6 @@ code {
 /* ---- responsive: <=768 stacking ---- */
 
 @media screen and (max-width: 768px) {
-	/* The cause needs a wide line; the label still says the state. */
-	.health-chip .scause,
-	.health-chip .cause {
-		display: none;
-	}
-
 	.cards-2col {
 		grid-template-columns: 1fr;
 	}
@@ -6006,10 +5923,6 @@ code {
 		padding: 0 12px;
 	}
 
-	/* Keep the live count beside the status icon on phones. */
-	.health-chip.has-peers .sstate,
-	.health-chip .ssum,
-	.health-chip .summary,
 	.health-chip .schev,
 	.health-chip .chev {
 		display: none;
@@ -6146,22 +6059,15 @@ code {
 
 /* Narrow phone screens */
 @media screen and (max-width: 400px) {
-	/* Let the title use both lines to keep the count clear of the
-	   wrapper controls in the top right corner. */
-	.eyebrow:has(.health-chip.has-peers) .apptitle {
+	.eyebrow .apptitle {
 		flex-shrink: 1;
 		white-space: normal;
 		line-height: 1.15;
 	}
 
-	.health-chip.has-peers {
-		flex: none;
+	.health-chip {
 		padding: 0 5px;
 		gap: 4px;
-	}
-
-	.health-chip .speers {
-		font-size: 12px;
 	}
 
 	/* Use only the space the host count needs during a sync. */
@@ -6217,10 +6123,8 @@ code {
 		font-size: 12px;
 	}
 
-	/* Narrowest phones: the icon carries the state, the label would push
-	   the app title into an ellipsis. The title tightens to stay whole. */
 	.health-chip .sstate {
-		display: none;
+		font-size: 12px;
 	}
 
 	.apptitle {
