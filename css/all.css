@@ -1814,6 +1814,7 @@ code {
 .health-screen .conname {
 	font-size: 14px;
 	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .health-screen .condet {
@@ -1832,6 +1833,33 @@ code {
 	font-size: 12.5px;
 	font-weight: 600;
 	flex: none;
+	max-width: 60%;
+	overflow-wrap: anywhere;
+}
+
+.health-screen .constat svg {
+	flex: none;
+}
+
+.health-screen .conerror summary {
+	cursor: pointer;
+	list-style: none;
+	border-bottom: none;
+}
+
+.health-screen .conerror summary::-webkit-details-marker {
+	display: none;
+}
+
+.health-screen .conerror[open] .constat svg:last-child {
+	transform: rotate(90deg);
+}
+
+.health-screen .conreason {
+	color: var(--epix-text-mid);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+	padding-bottom: 12px;
 }
 
 /* Middle truncation: the head span ellipsizes, the tail never shrinks. */

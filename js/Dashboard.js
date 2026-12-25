@@ -512,17 +512,34 @@ class Dashboard {
       }
       return h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
     }
+    if (t.status === "Failed") {
+      return h("span.constat.warn-ink", [this.icon("warn", 15), _("Couldn’t start")]);
+    }
     return h("span.constat.warn-ink", [this.icon("loader", 15), t.status || _("Connecting")]);
   }
 
-  i2pStat(p) {
+  i2pRow(p) {
+    let stat;
     if (!p || !p.enabled) {
-      return h("span.constat", [this.icon("off", 15), _("Off")]);
+      stat = h("span.constat", [this.icon("off", 15), _("Off")]);
+    } else if (p.reachable) {
+      stat = h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
+    } else if (/^failed\b/i.test(p.phase)) {
+      // The node includes the full router error in the phase. Keep it
+      // available on touch screens without squeezing the network name.
+      return h("details.conerror", {key: "i2p"}, [
+        h("summary.conrow", [
+          h("span.conmain.conname", _("I2P")),
+          h("span.constat.warn-ink", [
+            this.icon("warn", 15), _("Couldn’t start"), this.icon("chevR", 15)
+          ])
+        ]),
+        h("div.conreason", p.phase)
+      ]);
+    } else {
+      stat = h("span.constat.warn-ink", [this.icon("loader", 15), p.phase || _("Connecting")]);
     }
-    if (p.reachable) {
-      return h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
-    }
-    return h("span.constat.warn-ink", [this.icon("loader", 15), p.phase || _("Connecting")]);
+    return this.connRow("i2p", _("I2P"), stat, this.renderAddr(p && p.address));
   }
 
   connRow(key, name, stat, detail) {
@@ -542,7 +559,7 @@ class Dashboard {
       peers != null ? this.connRow("peers", _("Peers connected"), h("span.constat", String(peers))) : null,
       this.connRow("clearnet", _("Clearnet"), this.clearnetStat(ns.clearnet), this.renderAddr(this.clearnetDetail(ns.clearnet))),
       this.connRow("tor", _("Tor"), this.torStat(ns.tor), this.renderAddr(ns.tor ? ns.tor.address : null)),
-      this.connRow("i2p", _("I2P"), this.i2pStat(ns.i2p), this.renderAddr(ns.i2p ? ns.i2p.address : null))
+      this.i2pRow(ns.i2p)
     ]);
   }
 

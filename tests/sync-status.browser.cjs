@@ -24,9 +24,9 @@ const wrapper = `<!doctype html><meta name="viewport" content="width=device-widt
   window.subscriptions = 0;
   window.push = (cmd, params) => document.querySelector("iframe").contentWindow.postMessage({cmd, params}, location.origin);
   const serverInfo = {version:"1.0", plugins:[], user_settings:{}, network_status:{reachable:true}, language:"en"};
-  window.peerCount = connected_peers => push("setServerInfo", {
+  window.peerCount = (connected_peers, i2p) => push("setServerInfo", {
     ...serverInfo, connected_peers, connections: 9,
-    network_status: {reachable:false, tor:{enabled:true, status:"Always", reachable:false}}
+    network_status: {reachable:false, tor:{enabled:true, status:"Always", reachable:false}, i2p}
   });
   window.statusFor = (address, sync_status, fields = {}) => {
     const row = rows.find(item => item.address === address);
@@ -172,6 +172,29 @@ for (const width of [320, 390, 1280]) {
     assert.match(await card.innerText(), /Tor\s*Online · always/);
     const routing = frame.getByRole("switch", {name: "Private mode (Tor/I2P only)"});
     assert.equal(await routing.getAttribute("aria-checked"), "true");
+    const phase = "Failed: protocol: i2p reseed failed: " + "x".repeat(180);
+    await page.evaluate(phase => peerCount(12, {enabled:true, reachable:false, phase}), phase);
+    const summary = card.locator(".conerror summary");
+    await summary.waitFor({state:"visible", timeout:3000});
+    assert.match(await summary.innerText(), /Couldn’t start/);
+    assert.equal(await header.textContent(), "Healthy");
+    assert.equal(await card.locator(".conreason").isVisible(), false);
+    await activate(".conerror summary");
+    await visible(".conreason");
+    assert.equal(await card.locator(".conreason").textContent(), phase);
+    assert.equal(await card.evaluate(el => {
+      const row = el.querySelector(".conerror summary");
+      const name = row.querySelector(".conname").getBoundingClientRect();
+      const status = row.querySelector(".constat").getBoundingClientRect();
+      return name.right < status.left && status.right <= el.getBoundingClientRect().right &&
+        [...el.querySelectorAll(".conerror, .conreason, .conrow, .constat")].every(
+          node => node.scrollWidth <= node.clientWidth + 1
+        );
+    }), true, "the I2P name and warning stay separate and the error wraps inside the card");
+    await page.evaluate(() => peerCount(12, {enabled:true, reachable:true, phase:"Ready"}));
+    await summary.waitFor({state:"detached", timeout:3000});
+    assert.match(await card.innerText(), /I2P\s*Online/);
+    assert.match(await frame.locator(".health-chip").getAttribute("aria-label"), /Healthy · Tor · I2P/);
     await activate(".health-back");
     if (width < 500) await activate('[href="#Menu"]');
     await activate('[href="?Stats"]:visible');

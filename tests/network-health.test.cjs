@@ -73,6 +73,34 @@ test("tracker failures during peer discovery do not turn the header red", () => 
   assert.equal(dash.healthState().label, "Bad", "older nodes rely on tracker verdicts");
 });
 
+test("a failed router offers details without hiding healthy peers on another route", () => {
+  const {info, dash} = fixture();
+  info.connected_peers = 3;
+  const tor = {enabled: true, status: "Always"};
+  const i2p = {enabled: true, reachable: false, phase: "Starting…"};
+  info.network_status = {reachable: false, tor, i2p};
+  const row = () => dash.renderConnections().children.at(-1);
+  assert.equal(row().children[1].children[0].props.key, "loader");
+  i2p.phase = "Failed: protocol: i2p reseed failed: failed to reseed";
+  const failure = row();
+  assert.equal(failure.tag, "details.conerror");
+  const [summary, reason] = failure.children;
+  const [icon, label] = summary.children[1].children;
+  assert.equal(icon.props.key, "warn");
+  assert.equal(label, "Couldn’t start");
+  assert.equal(reason.children, i2p.phase);
+  assert.equal(dash.healthState().label, "Healthy");
+  assert.deepEqual([...dash.networkNames()], ["Tor"]);
+  i2p.enabled = false;
+  assert.equal(row().children[1].children[1], "Off");
+  Object.assign(i2p, {enabled: true, reachable: true, phase: "Ready"});
+  assert.equal(row().children[1].children[1], "Online");
+  assert.deepEqual([...dash.networkNames()], ["Tor", "I2P"]);
+  tor.status = "Failed";
+  assert.equal(dash.torStat(tor).children[0].props.key, "warn");
+  assert.equal(dash.healthState().label, "Healthy");
+});
+
 test("leaving private mode needs explicit consent before saving a direct route", () => {
   const {Page, info, dash} = fixture();
   info.network_status.tor = {enabled: true, status: "Always"};
