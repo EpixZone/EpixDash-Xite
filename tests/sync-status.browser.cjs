@@ -126,7 +126,7 @@ for (const width of [320, 390, 1280]) {
     assert.equal(await page.evaluate(() => requests.length), 3);
     const expectNetwork = async n => {
       await page.evaluate(peers => peerCount(peers), n);
-      const text = n ? "Tor" : "Connecting…";
+      const text = n ? "Healthy" : "Connecting…";
       await header.filter({hasText: text}).waitFor({state:"attached", timeout:5000});
       assert.equal(await frame.locator(".health-chip").textContent(), text);
       await checkLayout();
@@ -162,13 +162,16 @@ for (const width of [320, 390, 1280]) {
     }
     await page.evaluate(() => statusFor("post", "checked", {connected_peers: 0}));
     await hosts.waitFor({state: "detached", timeout: 3000});
-    assert.equal(await header.textContent(), "Tor");
+    assert.equal(await header.textContent(), "Healthy");
+    assert.match(await frame.locator(".health-chip").getAttribute("aria-label"), /Healthy · Tor/);
     await activate(".health-chip");
     const card = frame.locator(".hcard-connections");
     await card.waitFor({state:"visible"});
     assert.match(await card.innerText(), /Peers connected\s*12/);
     assert.doesNotMatch(await card.innerText(), /Inbound connections/);
     assert.match(await card.innerText(), /Tor\s*Online · always/);
+    const routing = frame.getByRole("switch", {name: "Private mode (Tor/I2P only)"});
+    assert.equal(await routing.getAttribute("aria-checked"), "true");
     await activate(".health-back");
     if (width < 500) await activate('[href="#Menu"]');
     await activate('[href="?Stats"]:visible');

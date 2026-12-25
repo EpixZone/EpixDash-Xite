@@ -47,7 +47,7 @@ test("a reachable tracker and cached peers say nothing about checked Xites", () 
   const {Page, dashboard, list, load, statuses} = fixture();
   load([row("talk", "waiting"), row("post", "checking"), row("hub", "updating"),
     row("done", "checked"), row("other", "failed"), row("paused", "checked", {settings: {serving: false}})]);
-  assert.equal(dashboard.healthState().label, "Online");
+  assert.equal(dashboard.healthState().label, "Healthy");
   assert.deepEqual(statuses(), ["checked", "checking", "failed", "updating", "waiting"]);
   Page.server_info.offline = true;
   assert.equal(dashboard.healthState().label, "Offline mode");

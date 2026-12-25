@@ -36,7 +36,7 @@ test("distinct live peers override socket counts and stale chart data, even at z
   assert.deepEqual(tile(), ["Peers connected", "0", "Live"]);
   chart.type_data = {connection: 0, peer: 200};
   info.connected_peers = 4;
-  assert.equal(dash.healthState().label, "Online");
+  assert.equal(dash.healthState().label, "Healthy");
   assert.deepEqual(tile(), ["Peers connected", "4", "Live"]);
   assert.equal(chart.formatValue(chart.type_data), "0 at last sample");
   assert.equal(chart.formatFacts(chart.type_data).find(f => f.label === "Known peers").value, "200");
@@ -55,9 +55,75 @@ test("old nodes and incomplete samples never imply zero authenticated peers", ()
     assert.equal(tile()[1], "–");
   }
   assert.equal(chart.formatValue(chart.type_data), null);
-  assert.equal(dash.healthState().label, "Online");
+  assert.equal(dash.healthState().label, "Healthy");
   chart.type_data.connection = 3;
   assert.deepEqual(tile(), ["Connections", "3", "Last sample"]);
+});
+
+test("tracker failures during peer discovery do not turn the header red", () => {
+  const {Page, info, dash} = fixture();
+  Page.announcer_stats = {first: {status: "error"}, second: {status: "error"}};
+  info.connected_peers = 0;
+  assert.equal(dash.healthState().label, "Waiting for peers");
+  assert.equal(dash.healthState().cause, "0 of 2 trackers answering");
+  info.connected_peers = 1;
+  assert.equal(dash.healthState().label, "Healthy");
+  assert.equal(dash.healthState().cause, "0 of 2 trackers answering");
+  delete info.connected_peers;
+  assert.equal(dash.healthState().label, "Bad", "older nodes rely on tracker verdicts");
+});
+
+test("leaving private mode needs explicit consent before saving a direct route", () => {
+  const {Page, info, dash} = fixture();
+  info.network_status.tor = {enabled: true, status: "Always"};
+  const calls = [];
+  Page.cmd = (cmd, params, done) => calls.push({cmd, params, done});
+  for (const dismissed of [false, 0, null, undefined, "1", {error: "failed"}]) {
+    dash.handleTorToggleClick();
+    const prompt = calls.shift();
+    assert.equal(prompt.cmd, "wrapperConfirm");
+    assert.match(prompt.params[0], /IP address.*clearnet peers and trackers/);
+    prompt.done(dismissed);
+    assert.equal(calls.length, 0);
+  }
+  dash.handleTorToggleClick();
+  calls.shift().done(1);
+  const save = calls.shift();
+  assert.equal(save.cmd, "configSet");
+  assert.deepEqual([...save.params], ["tor", "enable"]);
+  save.done("ok");
+  const restart = calls.shift();
+  assert.equal(restart.cmd, "wrapperConfirm");
+  restart.done(false);
+  assert.equal(calls.length, 0);
+  info.network_status.tor.status = "OK";
+  dash.handleTorToggleClick();
+  const restore = calls.shift();
+  assert.equal(restore.cmd, "configSet");
+  assert.deepEqual([...restore.params], ["tor", "always"]);
+  restore.done({error: "failed"});
+  assert.equal(calls.shift().params[0], "error");
+  assert.equal(calls.length, 0);
+});
+
+test("routing controls stay inactive if the connection or permissions change", () => {
+  const {Page, info, dash} = fixture();
+  info.network_status.tor = {enabled: true, status: "Bootstrapping"};
+  const calls = [];
+  Page.cmd = (cmd, params, done) => calls.push({cmd, done});
+  dash.handleTorToggleClick();
+  assert.equal(calls.length, 0);
+  info.network_status.tor.status = "Always";
+  dash.handleTorToggleClick();
+  Page.disconnected = true;
+  calls.shift().done(1);
+  Page.disconnected = false;
+  info.ui_restrict = true;
+  dash.handleTorToggleClick();
+  info.ui_restrict = false;
+  info.offline = true;
+  dash.handleTorToggleClick();
+  assert.equal(calls.length, 0);
 });
 
 test("Tor can carry live peers before the inbound onion is published", () => {
@@ -71,18 +137,18 @@ test("Tor can carry live peers before the inbound onion is published", () => {
   for (const status of ["Always", "OK"]) {
     tor.status = status;
     info.connected_peers = 3;
-    assert.equal(dash.healthState().label, "Online");
+    assert.equal(dash.healthState().label, "Healthy");
     assert.equal(chart.formatFacts({}).find(f => f.key === "tor").value, "Online");
     assert.equal(dash.torStat(tor).tag, "span.constat.ok-ink");
     info.connected_peers = 0;
     assert.equal(dash.healthState().label, "Waiting for peers");
   }
   Page.announcer_stats = {};
-  assert.equal(dash.healthState().label, "Waiting for trackers…");
+  assert.equal(dash.healthState().label, "Waiting for peers");
   info.connected_peers = 2;
   assert.equal(dash.healthState().cause, "Waiting for trackers…");
   Page.announcer_stats = {seed: {status: "error"}};
-  assert.equal(dash.healthState().label, "Online");
+  assert.equal(dash.healthState().label, "Healthy");
   assert.equal(dash.healthState().cause, "0 of 1 trackers answering");
   chart.type_data = {connection: 7};
   info.offline = true;

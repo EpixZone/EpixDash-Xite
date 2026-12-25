@@ -15,8 +15,6 @@ class Dashboard {
     this.handleLogoutClick = this.handleLogoutClick.bind(this);
     this.handleMultiuserClick = this.handleMultiuserClick.bind(this);
     this.handlePortRecheckClick = this.handlePortRecheckClick.bind(this);
-    this.handleDisableAlwaysTorClick = this.handleDisableAlwaysTorClick.bind(this);
-    this.handleEnableAlwaysTorClick = this.handleEnableAlwaysTorClick.bind(this);
     this.handleStripClick = this.handleStripClick.bind(this);
     this.handleBackClick = this.handleBackClick.bind(this);
     this.handleTorToggleClick = this.handleTorToggleClick.bind(this);
@@ -44,7 +42,15 @@ class Dashboard {
   }
 
   isTorAlways() {
-    return Page.server_info.fileserver_ip === "127.0.0.1";
+    const tor = this.networkStatus().tor;
+    return !!(tor && (tor.always || tor.status === "Always")) || Page.server_info.fileserver_ip === "127.0.0.1";
+  }
+
+  canChangeRouting() {
+    if (!this.hasLiveInfo() || Page.server_info.ui_restrict) return false;
+    const tor = this.networkStatus().tor;
+    // While bootstrapping the node may not yet report its routing mode.
+    return this.isTorAlways() || !!(tor && tor.enabled && tor.status === "OK");
   }
 
   hasWebGl() {
@@ -171,9 +177,15 @@ class Dashboard {
       return {ink: "warn", icon: "warn", label: _("Limited"), cause: _("Inbound connections unavailable")};
     }
     counts = this.trackerCounts();
+    // A failed tracker can race an outbound dial to a saved peer. Keep the
+    // tracker verdict in the details while the node is still connecting.
+    if (peers === 0) {
+      const cause = counts.total && !counts.ok ? counts.ok + _(" of ") + counts.total + _(" trackers answering") : null;
+      return {ink: "", icon: "loader", label: _("Waiting for peers"), cause};
+    }
     if (counts.total === 0) {
       if (peers > 0) {
-        return {ink: "ok", icon: "check", label: _("Online"), cause: _("Waiting for trackers…")};
+        return {ink: "ok", icon: "check", label: _("Healthy"), cause: _("Waiting for trackers…")};
       }
       return {ink: "", icon: "loader", label: _("Waiting for trackers…"), cause: null};
     }
@@ -184,14 +196,11 @@ class Dashboard {
     // is healthy whatever the share works out to - see HEALTHY_TRACKER_FLOOR.
     percent = Math.round((counts.ok / counts.total) * 100);
     if (counts.ok >= HEALTHY_TRACKER_FLOOR || percent >= 75) {
-      if (peers === 0) {
-        return {ink: "", icon: "loader", label: _("Waiting for peers"), cause: null};
-      }
-      return {ink: "ok", icon: "check", label: _("Online"), cause: null};
+      return {ink: "ok", icon: "check", label: _("Healthy"), cause: null};
     }
     answering = counts.ok + _(" of ") + counts.total + _(" trackers answering");
     if (peers > 0) {
-      return {ink: "ok", icon: "check", label: _("Online"), cause: answering};
+      return {ink: "ok", icon: "check", label: _("Healthy"), cause: answering};
     }
     if (percent < 10) {
       return {ink: "bad", icon: "err", label: _("Bad"), cause: answering};
@@ -199,31 +208,31 @@ class Dashboard {
     return {ink: "warn", icon: "warn", label: _("Degraded"), cause: answering};
   }
 
-  handleEnableAlwaysTorClick() {
-    return Page.cmd("configSet", ["tor", "always"], (res) => {
-      Page.cmd("wrapperNotification", ["done", "Tor Always selected. Restart EpixNet to apply it to node connections.<br>Check your browser's separate proxy settings; this does not guarantee anonymity."]);
-      return Page.cmd("wrapperConfirm", ["Restart EpixNet client?", "Restart now"], (res) => {
-        if (res) {
-          return Page.cmd("serverShutdown", {
-            restart: true
-          });
-        }
-      });
-    });
-  }
-
-  handleDisableAlwaysTorClick() {
-    return Page.cmd("configSet", ["tor", null], (res) => {
-      return Page.cmd("wrapperNotification", ["done", "Tor always mode disabled, please restart your EpixNet."]);
-    });
-  }
-
   handleTorToggleClick() {
-    if (this.isTorAlways()) {
-      return this.handleDisableAlwaysTorClick();
-    } else {
-      return this.handleEnableAlwaysTorClick();
-    }
+    if (!this.canChangeRouting()) return;
+    const wasPrivate = this.isTorAlways();
+    const save = () => {
+      if (!this.canChangeRouting() || this.isTorAlways() !== wasPrivate) return;
+      // Removing the setting would restore the private default.
+      return Page.cmd("configSet", ["tor", wasPrivate ? "enable" : "always"], result => {
+        if (result !== "ok") {
+          return Page.cmd("wrapperNotification", ["error", _("Could not save the routing setting.")]);
+        }
+        const message = wasPrivate
+          ? _("After restart, EpixNet can connect directly to clearnet peers and trackers.")
+          : _("After restart, EpixNet will use only Tor and I2P for peer connections. Browser routing is separate.");
+        return Page.cmd("wrapperConfirm", [message, _("Restart now")], answer => {
+          if (answer === 1 || answer === true) Page.cmd("serverShutdown", {restart: true});
+        });
+      });
+    };
+    if (!wasPrivate) return save();
+    return Page.cmd("wrapperConfirm", [
+      _("Turn off private mode? Direct connections can reveal your IP address to clearnet peers and trackers."),
+      _("Allow clearnet")
+    ], answer => {
+      if (answer === 1 || answer === true) save();
+    });
   }
 
   handlePortRecheckClick() {
@@ -328,7 +337,7 @@ class Dashboard {
       warnings.push({
         title: "Check your browser's routing",
         href: Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#how-to-use-epixnet-in-tor-browser",
-        descr: "Tor Always controls the node's connections. Your browser may still connect directly to external sites. Check its proxy settings; using Tor or Epix Browser does not guarantee anonymity."
+        descr: "Private mode controls the node's peer connections. Your browser may still connect directly to external sites. Check its proxy settings. Using Tor or Epix Browser does not guarantee anonymity."
       });
     }
     if (Page.server_info.lib_verify_best === "btctools") {
@@ -365,7 +374,7 @@ class Dashboard {
     return warnings;
   }
 
-  // Keep diagnostics in Network Health. The header names available routes.
+  // Route details belong in Network Health and the accessible description.
   networkNames() {
     const ns = this.networkStatus();
     const names = [];
@@ -380,8 +389,7 @@ class Dashboard {
     if (!Page.server_info) return null;
     const state = this.healthState();
     const networks = this.hasLiveInfo() && this.connectedPeers() !== 0 ? this.networkNames() : [];
-    const label = networks.length ? networks.join(" · ") :
-      (state.label === _("Waiting for peers") ? _("Connecting…") : state.label);
+    const label = state.label === _("Waiting for peers") ? _("Connecting…") : state.label;
     const description = [_("Network health"), state.label, ...networks].join(" · ");
     // The chip icon reports the worst thing going on: red error when the
     // node has errors, amber warning when something needs attention, else a
@@ -700,14 +708,9 @@ class Dashboard {
 
   renderHealthScreen(state) {
     var si = Page.server_info;
-    var ns = this.networkStatus();
     const live = this.hasLiveInfo();
     var has_stats = live && !!(Page.announcer_info || Page.announcer_stats);
     var faq = Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#do-i-need-to-have-a-port-opened";
-    // Exact old gating: no toggle on a read-only gateway; enable offered only
-    // when Tor is running, disable only when already in always mode. The old
-    // offline menu offered no actions either, so hide both when offline.
-    var show_tor_toggle = !si.offline && !si.ui_restrict && (this.isTorAlways() || (ns.tor && ns.tor.enabled));
     return h("div.health-screen.screen", {
       classes: {open: this.health_open},
       role: "region",
@@ -742,15 +745,13 @@ class Dashboard {
             disabled: this.port_checking,
             onclick: this.handlePortRecheckClick
           }, [this.icon("refresh", 16), _("Re-check reachability")]) : null,
-          show_tor_toggle ? h("button.togglerow", {
+          this.canChangeRouting() ? h("button.togglerow", {
             key: "tor",
             role: "switch",
             "aria-checked": this.isTorAlways() ? "true" : "false",
             onclick: this.handleTorToggleClick
           }, [
-            // Keep the old distinct string for the already-on case (it is an
-            // existing i18n key).
-            h("span.tlabel", this.isTorAlways() ? _("Disable always-Tor mode") : _("Route every connection through Tor (slower)")),
+            h("span.tlabel", _("Private mode (Tor/I2P only)")),
             h("span.sw", {"aria-hidden": "true"})
           ]) : null,
           h("a.learn-more", {key: "learn", href: faq}, _("Learn more"))
