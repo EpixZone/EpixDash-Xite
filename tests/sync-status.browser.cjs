@@ -136,6 +136,14 @@ for (const width of [320, 360, 390, 1280]) {
     assert.equal(await header.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true,
       "the startup label fits next to the dashboard title");
     await expectNetwork(0);
+    await activate(".health-chip");
+    const connections = frame.locator(".hcard-connections");
+    await connections.waitFor({state:"visible"});
+    assert.match(await connections.innerText(), /Peers connected\s*0/);
+    assert.match(await connections.innerText(), /Tor\s*Ready/);
+    assert.doesNotMatch(await connections.innerText(), /Online/);
+    assert.equal(await header.textContent(), "Connecting…");
+    await activate(".health-back");
     await expectNetwork(12);
     // The 11 saved peers in each row are independent of live hosting.
     const hosts = frame.locator('[data-key="post"] .peers');
@@ -173,7 +181,7 @@ for (const width of [320, 360, 390, 1280]) {
     await card.waitFor({state:"visible"});
     assert.match(await card.innerText(), /Peers connected\s*12/);
     assert.doesNotMatch(await card.innerText(), /Inbound connections/);
-    assert.match(await card.innerText(), /Tor\s*Online/);
+    assert.match(await card.innerText(), /Tor\s*Ready/);
     assert.doesNotMatch(await card.innerText(), /always/i);
     const routing = frame.getByRole("switch", {name: "Private mode (Tor/I2P only)"});
     assert.equal(await routing.getAttribute("aria-checked"), "true");
@@ -198,7 +206,7 @@ for (const width of [320, 360, 390, 1280]) {
     }), true, "the I2P name and warning stay separate and the error wraps inside the card");
     await page.evaluate(() => peerCount(12, {enabled:true, reachable:true, phase:"Ready"}));
     await summary.waitFor({state:"detached", timeout:3000});
-    assert.match(await card.innerText(), /I2P\s*Online/);
+    assert.match(await card.innerText(), /I2P\s*Ready/);
     assert.match(await frame.locator(".health-chip").getAttribute("aria-label"), /Healthy · Tor · I2P/);
     await page.evaluate(() => peerCount(12, {enabled:true, reachable:false, phase:"Ready"}, "Bootstrapping"));
     await card.locator(".constat").filter({hasText:"Bootstrapping"}).waitFor({timeout:3000});

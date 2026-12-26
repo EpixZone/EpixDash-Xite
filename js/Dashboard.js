@@ -90,7 +90,7 @@ class Dashboard {
     if (!i2p || !i2p.enabled) return "off";
     if (/^failed\b/i.test(i2p.phase)) return "failed";
     // Download-only nodes can route over I2P without an inbound address.
-    return i2p.phase === "Ready" || i2p.reachable ? "online" : "starting";
+    return i2p.phase === "Ready" || i2p.reachable ? "ready" : "starting";
   }
 
   // Inline stroke icons (mockup set). Keyed by name so a state change swaps
@@ -175,7 +175,7 @@ class Dashboard {
     const peers = this.connectedPeers();
     const ns = this.networkStatus();
     const i2p = this.i2pState(ns.i2p);
-    if (!peers && !ns.reachable && !this.torReady(ns.tor) && i2p !== "online") {
+    if (!peers && !ns.reachable && !this.torReady(ns.tor) && i2p !== "ready") {
       const tor = ns.tor && ns.tor.enabled && ns.tor.status;
       if (tor === "Bootstrapping" || i2p === "starting") {
         return {ink: "", icon: "loader", label: _("Starting…"), cause: null};
@@ -391,7 +391,7 @@ class Dashboard {
     const ns = this.networkStatus();
     const names = [];
     if (this.torReady(ns.tor)) names.push(_("Tor"));
-    if (this.i2pState(ns.i2p) === "online") names.push(_("I2P"));
+    if (this.i2pState(ns.i2p) === "ready") names.push(_("I2P"));
     if (ns.clearnet && ns.clearnet.enabled && ns.clearnet.reachable) names.push(_("Clearnet"));
     return names;
   }
@@ -519,7 +519,7 @@ class Dashboard {
       return h("span.constat", [this.icon("off", 15), _("Off")]);
     }
     if (this.torReady(t)) {
-      return h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
+      return h("span.constat.ok-ink", [this.icon("check", 15), _("Ready")]);
     }
     if (t.status === "Failed") {
       return h("span.constat.warn-ink", [this.icon("warn", 15), _("Couldn’t start")]);
@@ -532,8 +532,8 @@ class Dashboard {
     let stat;
     if (state === "off") {
       stat = h("span.constat", [this.icon("off", 15), _("Off")]);
-    } else if (state === "online") {
-      stat = h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
+    } else if (state === "ready") {
+      stat = h("span.constat.ok-ink", [this.icon("check", 15), _("Ready")]);
     } else if (state === "failed") {
       // The node includes the full router error in the phase. Keep it
       // available on touch screens without squeezing the network name.

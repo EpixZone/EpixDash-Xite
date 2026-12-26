@@ -73,6 +73,25 @@ test("tracker failures during peer discovery do not turn the header red", () => 
   assert.equal(dash.healthState().label, "Bad", "older nodes rely on tracker verdicts");
 });
 
+test("ready routers without an authenticated peer still leave the node connecting", () => {
+  const {info, dash, chart} = fixture();
+  info.connected_peers = 0;
+  // A cached consensus can let Tor finish startup before a relay answers.
+  const tor = {enabled:true, status:"Always", reachable:false};
+  const i2p = {enabled:true, phase:"Ready", reachable:false};
+  info.network_status = {private_mode:true, reachable:false, tor, i2p};
+  for (const peers of [0, 1, 0]) {
+    info.connected_peers = peers;
+    assert.equal(dash.healthState().label, peers ? "Healthy" : "Waiting for peers");
+    assert.equal(dash.torStat(tor).children[1], "Ready");
+    assert.equal(dash.i2pRow(i2p).children[1].children[1], "Ready");
+    const facts = chart.formatFacts({});
+    for (const key of ["tor", "i2p"]) {
+      assert.equal(facts.find(f => f.key === key).value, "Ready");
+    }
+  }
+});
+
 test("a failed router offers details without hiding healthy peers on another route", () => {
   const {info, dash} = fixture();
   info.connected_peers = 3;
@@ -94,7 +113,7 @@ test("a failed router offers details without hiding healthy peers on another rou
   i2p.enabled = false;
   assert.equal(row().children[1].children[1], "Off");
   Object.assign(i2p, {enabled: true, reachable: true, phase: "Ready"});
-  assert.equal(row().children[1].children[1], "Online");
+  assert.equal(row().children[1].children[1], "Ready");
   assert.deepEqual([...dash.networkNames()], ["Tor", "I2P"]);
   tor.status = "Failed";
   assert.equal(dash.torStat(tor).children[0].props.key, "warn");
@@ -116,7 +135,7 @@ test("I2P can connect on its own while Tor starts or retries", () => {
   assert.equal(dash.healthState().label, "Failed");
   assert.equal(i2pFact(), "Couldn’t start");
   i2p.phase = "Ready";
-  assert.equal(i2pFact(), "Online");
+  assert.equal(i2pFact(), "Ready");
   assert.equal(dash.healthState().label, "Waiting for peers");
   info.connected_peers = 1;
   for (const status of ["Bootstrapping", "Failed", "Disabled"]) {
@@ -141,7 +160,7 @@ test("the live privacy policy overrides Tor status and listener address", () => 
   info.network_status.tor.status = "Always";
   info.network_status.private_mode = false;
   assert.equal(dash.privateMode(), false);
-  assert.equal(dash.torStat(info.network_status.tor).children[1], "Online");
+  assert.equal(dash.torStat(info.network_status.tor).children[1], "Ready");
 });
 
 test("leaving private mode needs explicit consent before saving a direct route", () => {
@@ -214,7 +233,7 @@ test("Tor can carry live peers before the inbound onion is published", () => {
     tor.status = status;
     info.connected_peers = 3;
     assert.equal(dash.healthState().label, "Healthy");
-    assert.equal(chart.formatFacts({}).find(f => f.key === "tor").value, "Online");
+    assert.equal(chart.formatFacts({}).find(f => f.key === "tor").value, "Ready");
     assert.equal(dash.torStat(tor).tag, "span.constat.ok-ink");
     info.connected_peers = 0;
     assert.equal(dash.healthState().label, "Waiting for peers");

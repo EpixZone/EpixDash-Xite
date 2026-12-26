@@ -55,7 +55,7 @@ class NetworkStats {
           key: "tor",
           label: "Tor",
           ink: ready ? "ok" : "warn",
-          value: ready ? _("Online") : (ns.tor.status || _("Connecting…"))
+          value: ready ? _("Ready") : (ns.tor.status || _("Connecting…"))
         });
       }
       if (ns && ns.i2p && ns.i2p.enabled) {
@@ -63,8 +63,8 @@ class NetworkStats {
         facts.push({
           key: "i2p",
           label: "I2P",
-          ink: state === "online" ? "ok" : "warn",
-          value: state === "online" ? _("Online") : state === "failed" ? _("Couldn’t start") : _("Connecting…")
+          ink: state === "ready" ? "ok" : "warn",
+          value: state === "ready" ? _("Ready") : state === "failed" ? _("Couldn’t start") : _("Connecting…")
         });
       }
       counts = live ? Page.dashboard.trackerCounts() : {ok: 0, total: 0};
