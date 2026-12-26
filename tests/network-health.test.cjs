@@ -63,6 +63,17 @@ test("private mode uses the Epix Browser switch independently of peer health", (
   assert.equal(warns(), false);
 });
 
+test("only a browser routing warning does not suggest a node restart", () => {
+  const {info, dash} = fixture();
+  dash.icon = () => null;
+  info.epix_browser = true;
+  info.browser_tor_clearnet = false;
+  const restart = () => dash.renderWarningsSection()[1].children.some(node => node?.tag === "button.wrestart");
+  assert.equal(restart(), false);
+  info.timecorrection = 31;
+  assert.equal(restart(), true);
+});
+
 test("distinct live peers override socket counts and stale chart data, even at zero", () => {
   const {info, dash, tile, chart} = fixture();
   info.connections = 17;

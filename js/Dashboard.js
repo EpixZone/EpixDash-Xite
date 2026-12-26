@@ -351,6 +351,7 @@ class Dashboard {
     if (checkRouting) {
       warnings.push({
         title: "Check your browser's routing",
+        browserRouting: true,
         href: Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#how-to-use-epixnet-in-tor-browser",
         descr: epix_browser === true
           ? 'Epix Browser could not confirm Tor routing. If "Route clearnet through Tor" is off, websites can connect directly. If it is on, public requests need Tor to load.'
@@ -730,10 +731,11 @@ class Dashboard {
             classes: {error: !!warning.error}
           }, body);
         }),
-        h("button.wrestart", {
+        // A restart cannot change the browser's saved routing choice.
+        warnings.some(warning => !warning.browserRouting) ? h("button.wrestart", {
           key: "restart",
           onclick: this.handleRestartClick
-        }, [this.icon("refresh", 16), _("Restart EpixNet client")])
+        }, [this.icon("refresh", 16), _("Restart EpixNet client")]) : null
       ])
     ];
   }

@@ -166,6 +166,7 @@ for (const width of [320, 360, 390, 1280]) {
     await activate(".health-chip");
     const warning = frame.locator(".wtitle").filter({hasText: "Check your browser's routing"});
     await warning.waitFor({state: "visible", timeout: 3000});
+    assert.equal(await frame.locator(".hcard-warnings .wrestart").count(), 0);
     await route(true);
     await warning.waitFor({state: "detached", timeout: 3000});
     await activate(".health-back");
