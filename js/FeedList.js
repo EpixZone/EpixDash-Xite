@@ -999,11 +999,13 @@ class FeedList {
   }
 
   renderWelcome() {
+    const dashboard = Page.site_info && Page.site_list.sites_byaddress[Page.site_info.address];
+    const count = Site.connectedPeers(dashboard?.row);
     return h("div.welcome", [
       h("img", {src: "img/logo.png", height: 150}),
       h("h1", _("Welcome to EpixNet")),
       h("h2", _("Decentralization Without Compromise")),
-      h("div.served", [_("This xite currently served by "), h("b.peers", (Page.site_info["peers"] || "n/a")), _(" peers, without any central server.")])
+      count ? h("div.served", [h("b.peers", String(count)), " ", count === 1 ? _("peer hosting the dashboard") : _("peers hosting the dashboard")]) : null
     ].concat(this.xitesLite() ? [] : this.renderSiteTiles()));
   }
 
