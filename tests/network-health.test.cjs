@@ -43,6 +43,13 @@ test("private mode uses the Epix Browser switch independently of peer health", (
   assert.equal(warns(), false);
   info.browser_tor_clearnet = false;
   assert.equal(warns(), true);
+  info.network_status.private_mode = false;
+  assert.equal(warns(), true, "disabling node Tor also turns off private mode");
+  assert.match(dash.getWarnings()[0].descr, /public requests need Tor/);
+  info.browser_tor_clearnet = true;
+  assert.equal(warns(), false, "a managed browser route is independent of peer mode");
+  info.network_status.private_mode = true;
+  info.browser_tor_clearnet = false;
   delete navigator.maxTouchPoints;
   assert.equal(warns(), true, "a Firefox heuristic cannot override an explicit opt-out");
   delete info.browser_tor_clearnet;

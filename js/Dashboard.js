@@ -341,17 +341,20 @@ class Dashboard {
         descr: "Internet Explorer is not fully supported browser by EpixNet, please consider switching to Firefox, Chromium or other compatible browser"
       });
     }
-    // Epix Browser reports the routing switch directly. Only use the legacy
-    // Tor Browser heuristic when there is no managed browser signal.
+    // The browser route is independent of peer routing. Disabling node Tor
+    // can also turn off Private mode, but the browser still needs a warning.
     const {epix_browser, browser_tor_clearnet} = Page.server_info;
     const checkRouting = epix_browser === true
       ? browser_tor_clearnet !== true
-      : !/Firefox/.test(navigator.userAgent) || navigator.maxTouchPoints != null || navigator.serviceWorker != null;
-    if (this.privateMode() && checkRouting) {
+      : this.privateMode() && (!/Firefox/.test(navigator.userAgent) ||
+          navigator.maxTouchPoints != null || navigator.serviceWorker != null);
+    if (checkRouting) {
       warnings.push({
         title: "Check your browser's routing",
         href: Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#how-to-use-epixnet-in-tor-browser",
-        descr: "Private mode controls the node's peer connections. Your browser may still connect directly to external sites. Check its proxy settings. Using Tor or Epix Browser does not guarantee anonymity."
+        descr: epix_browser === true
+          ? 'Epix Browser could not confirm Tor routing. If "Route clearnet through Tor" is off, websites can connect directly. If it is on, public requests need Tor to load.'
+          : "Private mode controls the node's peer connections. Your browser may still connect directly to external sites. Check its proxy settings. Using Tor or Epix Browser does not guarantee anonymity."
       });
     }
     if (Page.server_info.lib_verify_best === "btctools") {
