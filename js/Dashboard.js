@@ -341,11 +341,13 @@ class Dashboard {
         descr: "Internet Explorer is not fully supported browser by EpixNet, please consider switching to Firefox, Chromium or other compatible browser"
       });
     }
-    // The Epix Browser routes clearnet through Tor when the extension's
-    // "Clearnet traffic over Tor" box is checked, so that routing warning is unnecessary - skip
-    // the Tor-browser nudge in that case.
-    var browser_safe = Page.server_info.epix_browser && Page.server_info.browser_tor_clearnet;
-    if (this.privateMode() && !browser_safe && (!navigator.userAgent.match(/(Firefox)/) || (navigator.maxTouchPoints != null) || (navigator.serviceWorker != null))) {
+    // Epix Browser reports the routing switch directly. Only use the legacy
+    // Tor Browser heuristic when there is no managed browser signal.
+    const {epix_browser, browser_tor_clearnet} = Page.server_info;
+    const checkRouting = epix_browser === true
+      ? browser_tor_clearnet !== true
+      : !/Firefox/.test(navigator.userAgent) || navigator.maxTouchPoints != null || navigator.serviceWorker != null;
+    if (this.privateMode() && checkRouting) {
       warnings.push({
         title: "Check your browser's routing",
         href: Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#how-to-use-epixnet-in-tor-browser",

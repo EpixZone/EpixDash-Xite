@@ -149,6 +149,22 @@ for (const width of [320, 360, 390, 1280]) {
     assert.equal(await header.textContent(), "Connecting…");
     await activate(".health-back");
     await expectNetwork(12);
+    const route = async on => {
+      await page.evaluate(on => push("setServerInfo", {
+        ...serverInfo, connected_peers: 12, epix_browser: true, browser_tor_clearnet: on,
+        network_status: {private_mode: true, tor: {enabled: true, status: "Always"}}
+      }), on);
+      await visible(".health-chip .sic." + (on ? "ok-ink" : "warn-ink"));
+      assert.equal(await header.textContent(), "Healthy");
+    };
+    await route(true);
+    await route(false);
+    await activate(".health-chip");
+    const warning = frame.locator(".wtitle").filter({hasText: "Check your browser's routing"});
+    await warning.waitFor({state: "visible", timeout: 3000});
+    await route(true);
+    await warning.waitFor({state: "detached", timeout: 3000});
+    await activate(".health-back");
     // The 11 saved peers in each row are independent of live hosting.
     const hosts = frame.locator('[data-key="post"] .peers');
     assert.equal(await hosts.count(), 0);

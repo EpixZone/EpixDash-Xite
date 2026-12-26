@@ -7,7 +7,9 @@ const vm = require("node:vm");
 function fixture() {
   const info = {network_status: {reachable: true}};
   const Page = {params: {}, server_info: info, announcer_stats: {seed: {status: "announced"}}};
+  const navigator = {userAgent: "Firefox", maxTouchPoints: 0};
   const ctx = vm.createContext({
+    navigator, Text: {getSiteUrl: address => "/" + address + "/"},
     Page, _: text => text, LogMixin: {}, setInterval() {},
     document: {body: {className: ""}}, MutationObserver: class {observe() {}},
     ChartTimeline: class {}, ChartBig: class {data_total = {}},
@@ -25,8 +27,34 @@ function fixture() {
     const [label, number, sub] = stats.renderKpis().children.find(node => node.props.key === "peers").children;
     return [label.children[1], number.children, sub.children];
   };
-  return {Page, info, dash, tile, chart: stats.chart_connections};
+  return {Page, info, dash, navigator, tile, chart: stats.chart_connections};
 }
+
+test("private mode uses the Epix Browser switch independently of peer health", () => {
+  const {info, dash, navigator} = fixture();
+  info.network_status.private_mode = true;
+  info.connected_peers = 5;
+  const warns = () => dash.getWarnings().some(w => w.title === "Check your browser's routing");
+  assert.equal(dash.healthState().label, "Healthy");
+  assert.equal(warns(), true, "a regular browser has no routing guarantee");
+  info.browser_tor_clearnet = true;
+  assert.equal(warns(), true, "a saved preference cannot identify a managed browser");
+  info.epix_browser = true;
+  assert.equal(warns(), false);
+  info.browser_tor_clearnet = false;
+  assert.equal(warns(), true);
+  delete navigator.maxTouchPoints;
+  assert.equal(warns(), true, "a Firefox heuristic cannot override an explicit opt-out");
+  delete info.browser_tor_clearnet;
+  assert.equal(warns(), true);
+  info.browser_tor_clearnet = true;
+  assert.equal(warns(), false);
+  info.epix_browser = false;
+  assert.equal(warns(), false, "preserve the legacy Tor Browser exception");
+  info.network_status.private_mode = false;
+  navigator.userAgent = "Chromium";
+  assert.equal(warns(), false);
+});
 
 test("distinct live peers override socket counts and stale chart data, even at zero", () => {
   const {info, dash, tile, chart} = fixture();
