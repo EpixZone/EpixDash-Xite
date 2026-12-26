@@ -149,6 +149,8 @@ for (const width of [320, 360, 390, 1280]) {
     assert.equal(await header.textContent(), "Connecting…");
     await activate(".health-back");
     await expectNetwork(12);
+    // A healthy private node cannot verify the route of a Chromium tab.
+    await visible(".health-chip .sic.warn-ink");
     const route = async (on, nodeTor = true) => {
       await page.evaluate(({on, nodeTor}) => push("setServerInfo", {
         ...serverInfo, connected_peers: 12, epix_browser: true, browser_tor_clearnet: on,
