@@ -240,20 +240,15 @@ class Head {
   }
 
   handleUpdateAllClick() {
-    var i, len, ref, results, site;
-    ref = Page.site_list.sites;
-    results = [];
-    for (i = 0, len = ref.length; i < len; i++) {
-      site = ref[i];
-      if (site.row.settings.serving) {
-        results.push(Page.cmd("siteUpdate", {
-          "address": site.row.address
-        }));
-      } else {
-        results.push(void 0);
+    // A cold launch can open the menu before siteList has returned.
+    if (this.waiting_for_list) return;
+    this.waiting_for_list = true;
+    Page.site_list.on_loaded.then(() => {
+      this.waiting_for_list = false;
+      for (const site of Page.site_list.sites) {
+        if (site.row.settings.serving) site.requestUpdate();
       }
-    }
-    return results;
+    });
   }
 
   handleOrderbyClick(orderby) {

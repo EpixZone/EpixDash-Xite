@@ -15,6 +15,7 @@ var ICON_PATHS = {
   upgrade: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   chevronUp: '<path d="M6 14.5l6-6 6 6"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  hourglass: '<path d="M5 3h14M5 21h14M7 3v4c0 2 3 3 5 5s5 3 5 5v4M17 3v4c0 2-3 3-5 5s-5 3-5 5v4M9 17h6"/>',
   person: '<circle cx="12" cy="8" r="3.4"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/>',
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.9 13h9.2l.9-13M10 11v5.5M14 11v5.5"/>'
 };
@@ -147,8 +148,56 @@ class Site {
     return (row.tasks || 0) + (row.optional_left || 0);
   }
 
+  // The main list owns manual requests, even when the click came from a
+  // second copy of a merger inside its expanded group.
+  requestUpdate(checkFiles = false) {
+    const address = this.row.address;
+    const primary = Page.site_list.sites_byaddress[address];
+    if (primary && primary !== this) return primary.requestUpdate(checkFiles);
+    const params = {address};
+    if (checkFiles) Object.assign(params, {check_files: true, since: 0});
+    const request = {};
+    if (this.row.sync_status) {
+      request.id = params.update_request_id = "dash-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+    }
+    this.update_request = request;
+    this.show_errors = true;
+    this.setMessage("");
+    Page.cmd("siteUpdate", params, response => {
+      // "Updated" acknowledges dispatch. Only a matching event reports
+      // completion. Ignore a late rejection after a retry or a reconnect.
+      if (this.update_request === request && response && response.error) {
+        request.failed = true;
+        this.setMessage(_("Update failed"), "error");
+      }
+    });
+  }
+
+  syncStatus() {
+    const row = this.row;
+    if (!row.settings.serving || !row.sync_status || row.update_phase === "deleting") return null;
+    const request = this.update_request;
+    if (request && request.failed) return "failed";
+    if (row.sync_status === "checking" || row.sync_status === "updating") return row.sync_status;
+    if (request && request.id) return "queued";
+    if (row.sync_status === "waiting") return "waiting";
+    if (row.sync_status === "failed" || row.bad_files > 0) return "failed";
+    return row.sync_status === "checked" ? "checked" : null;
+  }
+
+  // A saved peer list includes this node and says nothing about active hosts.
+  static connectedPeers(row) {
+    if (!row || Page.disconnected || (Page.server_info && Page.server_info.offline) ||
+        row.settings?.serving !== true || row.update_phase === "deleting") return 0;
+    const count = row.connected_peers;
+    // A disconnect can arrive just before its per-Xite update.
+    const total = Page.server_info && Page.server_info.connected_peers;
+    if (Number.isSafeInteger(total) && count > total) return 0;
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
+  }
+
   setRow(row) {
-    var base, base1, base2, base3, event, files_left, key, phase, prev_left, ref, val;
+    var base, base1, base2, event, files_left, key, phase, prev_left, ref, val;
     if (this.help_all_hold_until && Date.now() < this.help_all_hold_until) {
       row.settings.autodownloadoptional = this.help_all_value;
     }
@@ -166,9 +215,6 @@ class Site {
     if ((base2 = row.settings).added == null) {
       base2.added = 0;
     }
-    if ((base3 = row.settings).peers == null) {
-      base3.peers = 0;
-    }
     // An update pass reaches us two ways: as an `event` on the push that
     // announces each step, and as `update_phase` on every siteInfo for as long
     // as the pass runs. The phase is what makes the pill survive a reload -
@@ -176,6 +222,18 @@ class Site {
     // used to blank the row.
     event = (ref = row.event) != null ? ref[0] : void 0;
     phase = row.update_phase;
+    const request = this.update_request;
+    // A recovery snapshot after a dropped event has no request token.
+    // Only a terminal snapshot retires the request and it never proves
+    // that our particular click downloaded anything.
+    const recovered = event === "updated" && row.update_recovered === true &&
+      (row.sync_status === "checked" || row.sync_status === "failed");
+    const manual = request && event === "updated" && !row.update_recovered &&
+      (!request.id || row.update_request_id === request.id);
+    if (manual || recovered || !row.settings.serving ||
+        (request && request.failed && (event === "checking" || event === "updated"))) {
+      this.update_request = null;
+    }
     files_left = this.filesLeft(row);
     prev_left = this.filesLeft(this.row);
     // The node reports how far the current phase has got as {done, total}
@@ -189,8 +247,10 @@ class Site {
     // (and a push with no phase at all) means the check is over.
     this.checking = false;
     this.checking_progress = null;
-    if (event === "updated" && files_left === 0) {
-      this.setUpdateOutcome(row);
+    if (recovered && files_left === 0) {
+      this.setMessage("");
+    } else if (event === "updated" && files_left === 0 && (!request || manual)) {
+      this.setUpdateOutcome(row, manual);
     } else if (files_left > 0) {
       // Files are landing: the update's own changed files, then any optional
       // ones this node promised to fetch. The pass isn't done until they are,
@@ -208,34 +268,21 @@ class Site {
       // Verifying/staging has nothing countable, so no bar - better absent
       // than invented.
       this.setMessage(_("Updating..."));
-    } else if (event === "checking" || phase === "checking") {
-      // Asking peers whether anything is newer. Nothing is known to be wrong
-      // yet, so this is deliberately quiet - it is not news: no pill, just a
-      // progress ring around the peer glyph. The ring is its walk through
-      // the candidate peers - the honest reason this state takes as long as
-      // it does. A pill from before the check retires the way it did when
-      // the "Checking…" pill replaced it.
+    } else if (event === "checking" || phase === "checking" || row.sync_status === "checking") {
+      // A snapshot can reach a newly opened page without the initial event.
       this.checking = true;
       this.checking_progress = val;
       if (this.message_visible && this.message_class !== "checking") {
         this.setMessage("");
       }
     } else if (row.bad_files > 0) {
-      if (row.peers <= 1) {
-        this.setMessage(_("No peers"), "error");
-      } else {
-        this.setMessage(row.bad_files + _(" file update failed"), "error");
-      }
+      this.setMessage(row.bad_files + _(" file update failed"), "error");
     } else if (row.content_updated === false) {
-      if (row.peers <= 1) {
-        this.setMessage(_("No peers"), "error");
-      } else {
-        this.setMessage(_("Update failed"), "error");
-      }
-    } else if (prev_left > 0) {
-      // The last file landed. This is the "Updated!" the outcome event was not
-      // allowed to show while the countdown was still running.
-      this.setMessage(_("Updated!"), "done");
+      this.setMessage(_("Update failed"), "error");
+    } else if (prev_left > 0 || (row.sync_status === "checked" && this.message_class === "error") ||
+               (row.sync_status && row.sync_status !== "checked" && this.message_class === "done")) {
+      // An empty task queue can also mean the transfer was deferred.
+      this.setMessage("");
     }
     if (row.body == null) {
       row.body = "";
@@ -273,24 +320,21 @@ class Site {
     return Math.min(15000 * Math.pow(2, Math.max(0, retries - 1)), 5 * 60 * 1000);
   }
 
-  // How an update pass ended. `update_applied` is the node telling us whether
-  // the pass actually brought anything: most passes find nothing, and flashing
-  // a green "Updated!" on every row every cycle announced work that never
-  // happened. Older nodes don't send the field, so only an explicit false
-  // counts as "nothing to report".
-  setUpdateOutcome(row) {
+  setUpdateOutcome(row, manual) {
     if (row.content_updated === false) {
-      return this.setMessage(row.peers <= 1 ? _("No peers") : _("Update failed"), "error");
+      return this.setMessage(_("Update failed"), "error");
     }
-    if (row.update_applied === false) {
-      // Nothing was newer. Retire the pill - unless this xite has a standing
-      // problem, which is not something the end of a check should hide.
-      if (row.bad_files > 0) {
-        return this.setMessage(row.peers <= 1 ? _("No peers") : row.bad_files + _(" file update failed"), "error");
-      }
-      return this.setMessage("");
+    if (row.bad_files > 0) {
+      return this.setMessage(row.bad_files + _(" file update failed"), "error");
     }
-    return this.setMessage(_("Updated!"), "done");
+    // A generic push or a missed-event recovery can also say "updated".
+    if (row.update_applied === true && (!row.sync_status || row.sync_status === "checked")) {
+      return this.setMessage(_("Updated!"), "done");
+    }
+    if (manual && row.sync_status === "checked") {
+      return this.setMessage(_("Checked"), "checked");
+    }
+    return this.setMessage("");
   }
 
   setMessage(message, message_class) {
@@ -306,7 +350,7 @@ class Site {
       this.message_class = message_class != null ? message_class : "";
       this.message_visible = true;
       this.message_collapsed = this.message_class === "error" && !this.show_errors;
-      if (this.message_class === "done") {
+      if (this.message_class === "done" || this.message_class === "checked") {
         this.message_timer = setTimeout((() => {
           return this.setMessage("");
         }), 5000);
@@ -365,10 +409,7 @@ class Site {
   }
 
   handleUpdateClick() {
-    Page.cmd("siteUpdate", {
-      "address": this.row.address
-    });
-    this.show_errors = true;
+    this.requestUpdate();
     return false;
   }
 
@@ -378,19 +419,8 @@ class Site {
   // on purpose: favoriting already relocates the whole group, and a zip
   // fan-out would start N downloads.
   handleUpdateAllClick() {
-    var i, len, merged_sites, site;
-    Page.cmd("siteUpdate", {
-      "address": this.row.address
-    });
-    this.show_errors = true;
-    merged_sites = this.getMergedSites() || [];
-    for (i = 0, len = merged_sites.length; i < len; i++) {
-      site = merged_sites[i];
-      Page.cmd("siteUpdate", {
-        "address": site.row.address
-      });
-      site.show_errors = true;
-    }
+    this.requestUpdate();
+    for (const site of this.getMergedSites() || []) site.requestUpdate();
     return false;
   }
 
@@ -425,23 +455,8 @@ class Site {
   }
 
   handleCheckfilesAllClick() {
-    var i, len, merged_sites, site;
-    Page.cmd("siteUpdate", {
-      "address": this.row.address,
-      "check_files": true,
-      since: 0
-    });
-    this.show_errors = true;
-    merged_sites = this.getMergedSites() || [];
-    for (i = 0, len = merged_sites.length; i < len; i++) {
-      site = merged_sites[i];
-      Page.cmd("siteUpdate", {
-        "address": site.row.address,
-        "check_files": true,
-        since: 0
-      });
-      site.show_errors = true;
-    }
+    this.requestUpdate(true);
+    for (const site of this.getMergedSites() || []) site.requestUpdate(true);
     return false;
   }
 
@@ -500,12 +515,7 @@ class Site {
   }
 
   handleCheckfilesClick() {
-    Page.cmd("siteUpdate", {
-      "address": this.row.address,
-      "check_files": true,
-      since: 0
-    });
-    this.show_errors = true;
+    this.requestUpdate(true);
     return false;
   }
 
@@ -848,16 +858,35 @@ class Site {
     }, [h("div.icon-arrow-down"), h("span.value", ["" + merged_sites.length])]);
   }
 
+  // Keep failures and missing peers visible on a collapsed group, even if
+  // the parent itself just received a newer manifest.
+  syncBadge() {
+    const primary = this.is_merged_child ? Page.site_list.sites_byaddress[this.row.address] : this;
+    const group = this.getMergedSites();
+    const statuses = group ? group.map(site => site.syncStatus()) : [];
+    statuses.push(primary.syncStatus());
+    if (statuses.includes("failed")) return {text: _("Update failed"), style: "error"};
+    if (this.filesLeft(this.row) || this.row.update_phase === "deleting") return null;
+    if (statuses.includes("updating")) return {text: _("Updating..."), style: ""};
+    if (statuses.includes("checking")) return {icon: "ring", text: _("Checking…")};
+    if (statuses.includes("queued")) return {icon: "queue", text: _("Queued")};
+    if (statuses.includes("waiting")) return {icon: "queue", text: _("Waiting for peers")};
+    return null;
+  }
+
   render() {
-    var actions_open, merged_expander, merged_stats, now, peers_value, ref, stat_value;
+    var actions_open, merged_expander, merged_stats, now, ref, stat_value;
     now = Date.now() / 1000;
     merged_expander = this.renderMergedExpander();
-    // A merger's row is the group overview: the newest update time across
-    // the group and everyone's peers summed (own size). Its own numbers show
-    // on its individual line inside the expanded sublist.
+    // The date covers the group. The same peer may host several children,
+    // so the count always belongs to the Xite named on this row.
     merged_stats = merged_expander ? this.merged_stats : null;
+    const status = this.syncBadge();
+    const icon = status && status.icon ? status : null;
+    const badge = icon ? null : status;
+    const message = badge ? badge.text : this.message;
+    const style = badge ? badge.style : this.message_class;
     actions_open = Page.site_list != null && Page.site_list.open_actions_site === this;
-    peers_value = merged_stats ? merged_stats.peers : Math.max((this.row.settings.peers ? this.row.settings.peers : 0), this.row.peers);
     if (Page.settings.sites_orderby === "size") {
       stat_value = ((this.row.settings.size + (this.row.settings.size_optional || 0)) / 1024 / 1024).toFixed(1) + "MB";
     } else {
@@ -899,34 +928,29 @@ class Site {
             h("span.mic", {innerHTML: actionIcon("clock", 12)}),
             stat_value
           ]),
-          h("span.peers", {
-            title: this.checking ? _("Checking…") + " \u00B7 " + peers_value + _(" peers") : peers_value + _(" peers")
-          }, [
-            formatPeers(peers_value),
-            this.renderPeerGlyph()
-          ])
+          this.renderConnectedPeers(icon)
         ]),
         // The message pill is pushed flush right on the meta line (margin-left:
         // auto) so it sits opposite the date instead of on top of it. It
         // shrinks with an ellipsis when the row is too narrow for both.
         h("div.message", {
           classes: {
-            visible: this.message_visible,
-            fading: this.message_fading,
-            done: this.message_class === 'done',
-            error: this.message_class === 'error',
-            checking: this.message_class === 'checking',
-            collapsed: this.message_collapsed
+            visible: !icon && (!!badge || this.message_visible),
+            fading: !badge && this.message_fading,
+            done: style === 'done',
+            error: style === 'error',
+            checking: style === 'checking' || style === 'checked',
+            collapsed: !badge && this.message_collapsed
           },
-          title: this.message || undefined
+          title: message || undefined
         }, [
           // Progress fill behind the label, tinted from the pill's own ink so
           // it works on every colour without per-state rules. Absent (not 0%)
           // when the phase has nothing countable.
-          this.message_progress != null ? h("span.mbar", {
+          !badge && this.message_progress != null ? h("span.mbar", {
             styles: {width: Math.round(this.message_progress * 100) + "%"}
           }) : void 0,
-          h("span.mtext", [this.message])
+          h("span.mtext", [message])
         ])
       ]), this.row.demo ? h("div.details.demo", "Activate \u00BB") : void 0, this.row.need_limit ? h("a.details.needaction", {
         href: "#Set+limit",
@@ -940,16 +964,30 @@ class Site {
     }, [h("span.action-icon", {innerHTML: actionIcon(actions_open ? "chevronUp" : "dots", 20)})]), this.renderActions());
   }
 
-  // The person glyph, wrapped so a progress ring can circle it while the
-  // resync check walks the candidate peers. The ring overflows the glyph's
-  // 12px box (absolutely positioned), so the fixed-width peers column keeps
-  // its layout whether or not a check is running. Known progress fills the
-  // arc; unknown progress spins a short arc.
-  renderPeerGlyph() {
-    var progress = this.checking ? this.checking_progress : null;
+  renderConnectedPeers(status = this.syncBadge()) {
+    if (Page.disconnected || Page.server_info?.offline || !this.row.settings.serving) return null;
+    const count = Site.connectedPeers(this.row);
+    const queued = status?.icon === "queue";
+    const checking = !queued && (this.checking || status?.icon === "ring");
+    if (!count && !checking && !queued) return null;
+    const labels = [];
+    if (queued) labels.push(status.text);
+    if (checking) labels.push(_("Checking…"));
+    if (count) labels.push(count + " " + (count === 1 ? _("connected peer hosting this Xite") : _("connected peers hosting this Xite")));
+    const label = labels.join(" · ");
+    return h("span.peers", {title: label, "aria-label": label, role: "img"}, [
+      queued ? h("span.mic.queue", {innerHTML: actionIcon("hourglass", 16)}) : null,
+      count ? formatPeers(count) : null,
+      count || checking ? this.renderPeerGlyph(count, checking) : null
+    ]);
+  }
+
+  renderPeerGlyph(count, checking) {
+    var progress = checking ? this.checking_progress : null;
     var known = progress != null;
     return h("span.mic.pring", {
-      classes: {on: this.checking, spin: this.checking && !known},
+      classes: {on: checking, spin: checking && !known},
+      styles: {width: "12px", height: "12px"},
       "aria-hidden": "true"
     }, [
       h("svg.pring-svg", {viewBox: "0 0 18 18"}, [
@@ -959,7 +997,7 @@ class Site {
           styles: {"stroke-dashoffset": known ? String(PRING_CIRC * (1 - progress)) : ""}
         })
       ]),
-      h("span.pglyph", {innerHTML: actionIcon("person", 12)})
+      count ? h("span.pglyph", {innerHTML: actionIcon("person", 12)}) : null
     ]);
   }
 

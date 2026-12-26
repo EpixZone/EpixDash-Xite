@@ -12,7 +12,8 @@ The control panel for your [EpixNet](https://epixnet.io) node.
 - Activity feed with search
 - Content muting and site blocking
 - Server console log viewer
-- Port, Tor, and tracker status monitoring
+- Private mode for peer connections over Tor or I2P
+- Tor, I2P, port and tracker status monitoring
 - Light/dark/system theme toggle
 - 22 language translations
 

@@ -154,7 +154,7 @@ var page = new EpixFrame()
 page.on(<span class="string">"openWebsocket"</span>, function () {
   page.cmd(<span class="string">"siteInfo"</span>, {}, function (info) {
     console.log(<span class="string">"Xite address:"</span>, info.address)
-    console.log(<span class="string">"Peers:"</span>, info.peers)
+    console.log(<span class="string">"Connected hosts"</span>, info.connected_peers)
   })
 
   <span class="comment">// Show a notification</span>
@@ -162,7 +162,7 @@ page.on(<span class="string">"openWebsocket"</span>, function () {
     [<span class="string">"info"</span>, <span class="string">"Hello from my xite!"</span>, 5000])
 })
 <span class="tag">&lt;/script&gt;</span></pre>
- <p id="live-info" hidden>Live from your node: this xite is <code id="live-address"></code> with <strong id="live-peers"></strong> peers.</p>
+ <p id="live-info" hidden>This Xite’s address is <code id="live-address"></code>.<span id="live-peers" hidden></span></p>
  <div class="tip">
   The EpixFrame API lets you read and write files, query the xite's database, manage users, and more. Check the docs for the full API reference.
  </div>
@@ -189,7 +189,10 @@ page.on(<span class="string">"openWebsocket"</span>, function () {
   page.cmd("siteInfo", {}, function (info) {
    if (!info || info.error) return
    document.getElementById("live-address").textContent = info.address
-   document.getElementById("live-peers").textContent = info.peers
+   var count = info.connected_peers
+   var hosts = document.getElementById("live-peers")
+   hosts.hidden = !(Number.isSafeInteger(count) && count > 0)
+   if (!hosts.hidden) hosts.textContent = " " + count + (count === 1 ? " host was" : " hosts were") + " connected at page load."
    document.getElementById("live-info").hidden = false
   })
  })

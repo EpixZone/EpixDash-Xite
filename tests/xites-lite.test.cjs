@@ -19,7 +19,7 @@ function welcomeTitles(serverInfo) {
   };
   context.window = context;
   vm.createContext(context);
-  for (const file of ["js/lib/maquette.js", "js/utils/Time.js", "js/utils/Text.js", "js/FeedList.js"]) {
+  for (const file of ["js/lib/maquette.js", "js/utils/Time.js", "js/utils/Text.js", "js/Site.js", "js/FeedList.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context, { filename: file });
   }
   context.h = context.maquette.h;

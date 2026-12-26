@@ -1,13 +1,24 @@
 (function() {
 
-// Sort keys. A merger with merged xites under it (merged_stats, set by
-// groupMergedSites) sorts as its group: newest update and summed peers.
+// The overview date includes child Xites. Each peer count covers its own row.
 function sortModified(site) {
   return (site.merged_stats ? site.merged_stats.modified : site.row.settings.modified) || 0;
 }
 
-function sortPeers(site) {
-  return site.merged_stats ? site.merged_stats.peers : Math.max(site.row.peers || 0, site.row.settings.peers || 0);
+// The node also sends lightweight clone progress during user-file pulls.
+// Those events omit sync state and sometimes carry only settings.size.
+// A full snapshot, including one from an older node, replaces the state.
+function retainSyncStatus(row, previous) {
+  if (!previous || row.event === undefined ||
+      row.sync_status !== undefined || row.content_updated !== undefined) return row;
+  const merged = Object.assign({}, row, {
+    settings: Object.assign({}, previous.settings, row.settings),
+    content: Object.assign({}, previous.content, row.content)
+  });
+  for (const key of ["sync_status", "update_phase", "connected_peers"]) {
+    if (merged[key] === undefined && previous[key] !== undefined) merged[key] = previous[key];
+  }
+  return merged;
 }
 
 class SiteList {
@@ -30,6 +41,7 @@ class SiteList {
     this.item_list = new ItemList(Site, "address");
     this.sites = this.item_list.items;
     this.sites_byaddress = this.item_list.items_bykey;
+    this.host_epoch = 0;
     this.inactive_demo_sites = null;
     this.loaded = false;
     this.on_loaded = new Deferred();
@@ -50,12 +62,29 @@ class SiteList {
     this.limit = 100;
     Page.on_settings.then(() => {
       return Page.on_server_info.then(() => {
-        this.update();
-        return Page.cmd("channelJoinAllsite", {
-          "channel": "siteChanged"
-        });
+        this.subscribe();
       });
     });
+  }
+
+  clearHosts() {
+    // A new connection to an unrelated peer cannot restore old host proofs.
+    // Invalidate the host part of any outstanding snapshot as well.
+    this.host_epoch++;
+    for (const site of this.sites) delete site.row.connected_peers;
+    if (this.pending_rows) {
+      for (const row of this.pending_rows.values()) delete row.connected_peers;
+    }
+  }
+
+  subscribe() {
+    // Requests belong to the old socket. The snapshot supplies the state
+    // of any ongoing work on the new connection.
+    this.clearHosts();
+    for (const site of this.sites) site.update_request = null;
+    this.subscribed = true;
+    Page.cmd("channelJoinAllsite", {channel: "siteChanged"});
+    this.update();
   }
 
   reorderTimer() {
@@ -82,8 +111,7 @@ class SiteList {
   }
 
   sortRows(rows) {
-    // Mergers sort by the group overview their row shows (newest update,
-    // summed peers), so refresh the grouping before comparing.
+    // Refresh the group dates before comparing.
     this.classifySites();
     if (Page.settings.sites_orderby === "modified") {
       rows.sort(function(a, b) {
@@ -99,7 +127,7 @@ class SiteList {
       });
     } else {
       rows.sort(function(a, b) {
-        return sortPeers(b) - sortPeers(a);
+        return Site.connectedPeers(b.row) - Site.connectedPeers(a.row);
       });
     }
     return rows;
@@ -111,13 +139,34 @@ class SiteList {
   }
 
   update() {
-    var args;
-    args = {
-      connecting_sites: true
-    };
-    Page.cmd("siteList", args, (site_rows) => {
-      var favorite_sites;
-      favorite_sites = Page.settings.favorite_sites;
+    // A push can finish a sync while an earlier snapshot is on its way.
+    // Neither that snapshot nor a superseded request may roll it back.
+    const changes = this.pending_rows = new Map();
+    const hostEpoch = this.host_epoch;
+    Page.cmd("siteList", {connecting_sites: true}, (site_rows) => {
+      if (changes !== this.pending_rows) return;
+      this.pending_rows = null;
+      if (!Array.isArray(site_rows)) return;
+      const addresses = new Set(site_rows.map(row => row.address));
+      for (const site of this.sites) {
+        if (!addresses.has(site.row.address)) {
+          delete this.sites_byaddress[site.row.address];
+          delete this.merger_dups[site.row.address];
+        }
+      }
+      site_rows = site_rows.map(row => {
+        if (hostEpoch !== this.host_epoch) delete row.connected_peers;
+        const change = changes.get(row.address);
+        if (change) {
+          row = retainSyncStatus(change, row);
+          if (row === change) return row; // A full push already ran setRow.
+        }
+        const site = this.sites_byaddress[row.address];
+        if (site) site.setRow(row);
+        const duplicate = this.merger_dups[row.address];
+        if (duplicate) duplicate.setRow(row);
+        return row;
+      });
       this.item_list.sync(site_rows);
       this.sortRows(this.item_list.items);
       if (this.inactive_demo_sites === null) {
@@ -197,8 +246,7 @@ class SiteList {
         this.merged_orphans[site.row.content.merged_type].push(site);
       }
     }
-    // The merger's row becomes the group's overview line: newest update time
-    // across the group and the sum of everyone's peers. Size stays its own.
+    // Peer counts cannot be added across Xites hosted by the same nodes.
     ref1 = this.merged_children;
     for (name in ref1) {
       rows = ref1[name];
@@ -207,13 +255,11 @@ class SiteList {
         continue;
       }
       stats = {
-        modified: merger.row.settings.modified || 0,
-        peers: Math.max(merger.row.settings.peers || 0, merger.row.peers || 0)
+        modified: merger.row.settings.modified || 0
       };
       for (i = 0, len = rows.length; i < len; i++) {
         site = rows[i];
         stats.modified = Math.max(stats.modified, site.row.settings.modified || 0);
-        stats.peers += Math.max(site.row.settings.peers || 0, site.row.peers || 0);
       }
       merger.merged_stats = stats;
     }
@@ -368,7 +414,7 @@ class SiteList {
           href: "#clear",
           onclick: this.handleFilterClear
         }, "\u00D7")
-      ] : void 0, this.sites_recent.length > 0 ? h("h2.recent", "Recently downloaded:") : void 0, h("div.SiteList.recent", this.renderSiteRows(this.sites_recent)), this.sites_needaction.length > 0 ? h("h2.needaction", _("Running out of size limit:")) : void 0, h("div.SiteList.needaction", this.renderSiteRows(this.sites_needaction)), this.sites_favorited.length > 0 ? h("h2.favorited", _("Favorited xites:")) : void 0, h("div.SiteList.favorited", this.renderSiteRows(this.sites_favorited)), this.sites_owned.length > 0 ? h("h2.owned", _("Owned xites:")) : void 0, h("div.SiteList.owned", this.renderSiteRows(this.sites_owned)), this.sites_connecting.length > 0 ? h("h2.connecting", _("Connecting xites:")) : void 0, h("div.SiteList.connecting", this.renderSiteRows(this.sites_connecting)), this.sites_connected.length > 0 ? h("h2.connected", _("Connected xites:")) : void 0, h("div.SiteList.connected", [
+      ] : void 0, this.sites_recent.length > 0 ? h("h2.recent", "Recently downloaded:") : void 0, h("div.SiteList.recent", this.renderSiteRows(this.sites_recent)), this.sites_needaction.length > 0 ? h("h2.needaction", _("Running out of size limit:")) : void 0, h("div.SiteList.needaction", this.renderSiteRows(this.sites_needaction)), this.sites_favorited.length > 0 ? h("h2.favorited", _("Favorited xites:")) : void 0, h("div.SiteList.favorited", this.renderSiteRows(this.sites_favorited)), this.sites_owned.length > 0 ? h("h2.owned", _("Owned xites:")) : void 0, h("div.SiteList.owned", this.renderSiteRows(this.sites_owned)), this.sites_connecting.length > 0 ? h("h2.connecting", _("Connecting xites:")) : void 0, h("div.SiteList.connecting", this.renderSiteRows(this.sites_connecting)), this.sites_connected.length > 0 ? h("h2.connected", _("Xites")) : void 0, h("div.SiteList.connected", [
         this.renderSiteRows(this.sites_connected.slice(0, +(this.limit - 1) + 1 || 9e9)), this.sites_connected.length > this.limit ? h("a.site-list-more", {
           href: "#Show+more+connected+sites",
           onclick: this.handleSiteListMoreClick
@@ -384,13 +430,17 @@ class SiteList {
   }
 
   onSiteInfo(site_info) {
-    var ref, ref1;
-    if ((ref = this.item_list.items_bykey[site_info.address]) != null) {
-      ref.setRow(site_info);
+    const site = this.sites_byaddress[site_info.address];
+    // Only replay fields received since the snapshot request. Filling in
+    // progress from the displayed row here would replay its old host count.
+    if (this.pending_rows) {
+      const latest = this.pending_rows.get(site_info.address);
+      this.pending_rows.set(site_info.address, retainSyncStatus(site_info, latest));
     }
-    if ((ref1 = this.merger_dups[site_info.address]) != null) {
-      ref1.setRow(site_info);
-    }
+    site_info = retainSyncStatus(site_info, site && site.row);
+    if (site) site.setRow(site_info);
+    const duplicate = this.merger_dups[site_info.address];
+    if (duplicate) duplicate.setRow(site_info);
     this.schedule_reorder = true;
     return Page.projector.scheduleRender();
   }

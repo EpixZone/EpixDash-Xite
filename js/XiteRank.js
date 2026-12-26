@@ -28,23 +28,20 @@ class XiteRank {
       }, {
         id: "site_size",
         title: "Size"
+      }, {
+        id: "site_peer",
+        title: "Known peers"
       }
     ];
   }
 
   update() {
     var query, type_ids, type_name;
-    query = "SELECT type_id, site_id, SUM(value) AS sum, value\nFROM data\nWHERE type_id IN :type_ids AND date_added > " + (Time.timestamp() - 60 * 60 * 24 * 7) + "\nGROUP BY type_id, site_id";
-    type_ids = (() => {
-      var j, len, ref, results;
-      ref = ["site_bytes_sent", "site_bytes_recv", "site_size"];
-      results = [];
-      for (j = 0, len = ref.length; j < len; j++) {
-        type_name = ref[j];
-        results.push(Page.page_stats.type_id_db[type_name]);
-      }
-      return results;
-    })();
+    // SQLite selects the bare value from the row with MAX(data_id).
+    // Sizes and known endpoints are snapshots. Only transfer bytes add up.
+    query = "SELECT type_id, site_id, SUM(value) AS sum, MAX(data_id) AS latest, value\nFROM data\nWHERE type_id IN :type_ids AND date_added > " + (Time.timestamp() - 60 * 60 * 24 * 7) + "\nGROUP BY type_id, site_id";
+    type_ids = ["site_bytes_sent", "site_bytes_recv", "site_size", "site_peer"]
+      .map(name => Page.page_stats.type_id_db[name]).filter(id => id != null);
     return Page.cmd("chartDbQuery", [
       query, {
         type_ids: type_ids
@@ -71,7 +68,7 @@ class XiteRank {
             site_size: 0
           };
         }
-        if (type_name === "site_size") {
+        if (type_name === "site_size" || type_name === "site_peer") {
           data[address][type_name] = row.value;
         } else {
           data[address][type_name] = row.sum || 0;
@@ -110,11 +107,11 @@ class XiteRank {
       h("span.xr-bar", [
         h("span.xr-fill", {
           styles: {
-            width: Math.max(1, Math.round(value / Math.max(1, max_value) * 100)) + "%"
+            width: value ? Math.max(1, Math.round(value / Math.max(1, max_value) * 100)) + "%" : "0%"
           }
         })
       ]),
-      h("span.xr-val", Text.formatSize(value) || "0 B"),
+      h("span.xr-val", this.order_by === "site_peer" ? String(value) : Text.formatSize(value) || "0 B"),
       h("span.xr-sub", Text.formatSize(other) || "0 B")
     ]);
   }
@@ -127,7 +124,7 @@ class XiteRank {
     }
     // Sort + top-8 derived from the FULL list at render time, so the order
     // toggle really re-ranks everything.
-    ranked = this.site_stats.slice().sort((a, b) => {
+    ranked = this.site_stats.filter(stat => stat[this.order_by] != null).sort((a, b) => {
       return b[this.order_by] - a[this.order_by];
     }).slice(0, 8);
     max_value = Math.max.apply(null, [1].concat((() => {
@@ -154,12 +151,12 @@ class XiteRank {
         }))
       ]),
       h("div.xr-cols", [
-        h("span.xr-col-active", this.order_by === "site_bw" ? _("Transferred (7d)") : _("Size")),
+        h("span.xr-col-active", _(this.orders.find(order => order.id === this.order_by).title)),
         h("span.xr-col-other", this.order_by === "site_bw" ? _("Size") : _("Transferred (7d)"))
       ]),
       h("div.xr-rows", ranked.length ? ranked.map((row_stat) => {
         return this.renderRow(row_stat, max_value);
-      }) : [h("div.xr-empty", _("No transfer data yet"))])
+      }) : [h("div.xr-empty", this.order_by === "site_peer" ? _("No peer data yet") : _("No transfer data yet"))])
     ]);
   }
 }

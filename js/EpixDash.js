@@ -287,7 +287,20 @@ class EpixDash extends EpixFrame {
     }
   }
 
+  onCloseWebsocket() {
+    this.disconnected = true;
+    this.server_request = null;
+    this.site_request = null;
+    this.site_list.pending_rows = null;
+    this.projector.scheduleRender();
+  }
+
   onOpenWebsocket(e) {
+    // The wrapper suppresses the close notice on short interruptions,
+    // but still announces each new socket. Restore the all-Xite stream
+    // and its snapshot without reissuing any update commands.
+    if (this.site_list.subscribed) this.site_list.subscribe();
+    this.disconnected = false;
     // Subscribe to the node's server and announcer pushes. Without these the
     // health chip only ever showed the state it read at page load: the node
     // pushes setServerInfo on serverChanged (port check, tor/i2p phase, new
@@ -310,14 +323,20 @@ class EpixDash extends EpixFrame {
   }
 
   reloadSiteInfo() {
+    const request = this.site_request = {};
     return this.cmd("siteInfo", {}, (site_info) => {
+      if (request !== this.site_request) return;
       this.address = site_info.address;
-      return this.setSiteInfo(site_info);
+      // The separate siteList snapshot and its push stream own the rows.
+      // A slower reply about the dashboard must not undo a newer push.
+      return this.setSiteInfo(site_info, true);
     });
   }
 
   reloadServerInfo(cb) {
+    const request = this.server_request = {};
     return this.cmd("serverInfo", {}, (server_info) => {
+      if (request !== this.server_request) return;
       this.setServerInfo(server_info);
       return typeof cb === "function" ? cb(server_info) : void 0;
     });
@@ -363,14 +382,14 @@ class EpixDash extends EpixFrame {
     }
   }
 
-  setSiteInfo(site_info) {
+  setSiteInfo(site_info, snapshot = false) {
     if (site_info.address === this.address) {
       this.site_info = site_info;
       if (this.server_info) {
         this.reloadAnnouncerStats();
       }
     }
-    this.site_list.onSiteInfo(site_info);
+    if (!snapshot) this.site_list.onSiteInfo(site_info);
     this.feed_list.onSiteInfo(site_info);
     this.page_files.onSiteInfo(site_info);
     return this.on_site_info.resolve();
@@ -378,6 +397,10 @@ class EpixDash extends EpixFrame {
 
   setServerInfo(server_info) {
     var ref;
+    this.server_request = null;
+    if (server_info.offline || server_info.connected_peers === 0) {
+      this.site_list.clearHosts();
+    }
     this.server_info = server_info;
     if (server_info.language) {
       loadLanguage(server_info.language);

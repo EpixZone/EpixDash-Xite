@@ -17,7 +17,6 @@ class Chart {
     this.title = "";
     this.value = "";
     this.line_data = [];
-    this.facts = [];
     this.type_data = null;
     this.chart_ctx = null;
     // Which --viz-* token strokes the band; resolved at every draw so the
@@ -90,7 +89,6 @@ class Chart {
       this.type_retries = 0;
       // Kept for other readers (the KPI row's peer tile).
       this.type_data = type_data;
-      this.facts = typeof this.formatFacts === "function" ? this.formatFacts(type_data) : [];
       this.value = typeof this.formatValue === "function" ? this.formatValue(type_data) : void 0;
       return Page.projector.scheduleRender();
     });
@@ -160,6 +158,8 @@ class Chart {
       this.update();
       this.need_update = false;
     }
+    // Tor and tracker facts can change between chart samples.
+    const facts = this.formatFacts ? this.formatFacts(this.type_data || {}) : [];
     return h("div.Chart.spanel", [
       h("div.phead", [
         h("span.plabel", this.getTitle()),
@@ -172,7 +172,7 @@ class Chart {
           height: 132
         })
       ]),
-      h("div.pfacts", this.facts.map((fact, i) => {
+      h("div.pfacts", facts.map((fact, i) => {
         return this.renderFact(fact, i);
       }))
     ]);

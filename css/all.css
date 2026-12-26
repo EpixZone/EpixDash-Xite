@@ -1443,48 +1443,6 @@ code {
 	min-width: 0;
 }
 
-.health-chip .scause,
-.health-chip .cause {
-	font-size: 12px;
-	color: var(--epix-text-mid);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	min-width: 0;
-}
-
-.health-chip .scause::before,
-.health-chip .cause::before {
-	content: "\00B7";
-	color: var(--epix-text-low);
-	padding-right: 5px;
-}
-
-.health-chip .ssum,
-.health-chip .summary {
-	font-size: 12px;
-	color: var(--epix-text-mid);
-	white-space: nowrap;
-	display: inline-flex;
-	align-items: center;
-	gap: 3px;
-	flex: none;
-	padding-left: 2px;
-}
-
-.health-chip .ssum .sep,
-.health-chip .summary .sep {
-	color: var(--epix-text-low);
-	padding: 0 1px;
-}
-
-.health-chip .ssum .sum-seg,
-.health-chip .summary .sum-seg {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-}
-
 .health-chip .schev,
 .health-chip .chev {
 	color: var(--epix-text-low);
@@ -1856,6 +1814,7 @@ code {
 .health-screen .conname {
 	font-size: 14px;
 	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .health-screen .condet {
@@ -1874,6 +1833,33 @@ code {
 	font-size: 12.5px;
 	font-weight: 600;
 	flex: none;
+	max-width: 60%;
+	overflow-wrap: anywhere;
+}
+
+.health-screen .constat svg {
+	flex: none;
+}
+
+.health-screen .conerror summary {
+	cursor: pointer;
+	list-style: none;
+	border-bottom: none;
+}
+
+.health-screen .conerror summary::-webkit-details-marker {
+	display: none;
+}
+
+.health-screen .conerror[open] .constat svg:last-child {
+	transform: rotate(90deg);
+}
+
+.health-screen .conreason {
+	color: var(--epix-text-mid);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+	padding-bottom: 12px;
 }
 
 /* Middle truncation: the head span ellipsizes, the tail never shrinks. */
@@ -2551,6 +2537,11 @@ code {
    Known progress fills the arc clockwise from the top; unknown progress
    (nothing countable yet) spins a short arc. */
 
+.SiteList .site .inner .details .queue {
+	opacity: 1;
+	color: var(--epix-text-mid);
+}
+
 .SiteList .site .inner .details .pring {
 	position: relative;
 	transition: opacity 0.3s ease;
@@ -2597,11 +2588,14 @@ code {
 	transition: stroke-dashoffset 0.5s ease;
 }
 
-.SiteList .site .inner .details .pring.spin .pring-svg {
-	animation: working-spin 1s linear infinite;
+/* Move the arc inside the fixed SVG box so it never clips the row. */
+@keyframes peer-check {
+	from { stroke-dashoffset: 0; }
+	to { stroke-dashoffset: -43.98; }
 }
 
 .SiteList .site .inner .details .pring.spin .pring-fg {
+	animation: peer-check 1s linear infinite;
 	stroke-dasharray: 12 31.98;
 	stroke-dashoffset: 0;
 	transition: none;
@@ -2612,7 +2606,10 @@ code {
 .SiteList .site .message.checking {
 	background-color: transparent;
 	border: 1px solid var(--epix-border);
-	color: var(--epix-text-low);
+	color: var(--epix-text-mid);
+	text-transform: none;
+	letter-spacing: 0;
+	font-size: 11px;
 	font-weight: 600;
 	padding: 0px 7px;
 }
@@ -5343,6 +5340,7 @@ code {
 
 .xr-orders {
 	display: inline-flex;
+	flex-wrap: wrap;
 	gap: 2px;
 	background-color: var(--epix-surface);
 	border-radius: 999px;
@@ -5428,7 +5426,6 @@ code {
 .xr-fill {
 	display: block;
 	height: 8px;
-	min-width: 2px;
 	border-radius: 4px;
 	background-color: var(--viz-mag);
 }
@@ -5801,12 +5798,6 @@ code {
 /* ---- responsive: <=768 stacking ---- */
 
 @media screen and (max-width: 768px) {
-	/* The cause needs a wide line; the label still says the state. */
-	.health-chip .scause,
-	.health-chip .cause {
-		display: none;
-	}
-
 	.cards-2col {
 		grid-template-columns: 1fr;
 	}
@@ -5838,6 +5829,12 @@ code {
 	}
 
 	/* Rank rows: name, bar, active value; the secondary column goes. */
+	.xr-order {
+		padding: 0 7px;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
 	.xr-cols,
 	.xr-row {
 		grid-template-columns: minmax(90px, 40%) 1fr 78px;
@@ -5960,10 +5957,6 @@ code {
 		padding: 0 12px;
 	}
 
-	/* Phone: the mini summary and the chevron give way so the app title
-	   stays whole; the chip is still fully tappable. */
-	.health-chip .ssum,
-	.health-chip .summary,
 	.health-chip .schev,
 	.health-chip .chev {
 		display: none;
@@ -6098,6 +6091,31 @@ code {
 
 }
 
+/* Narrow phone screens */
+@media screen and (max-width: 400px) {
+	.eyebrow .apptitle {
+		/* Let the two-word title wrap before clipping the health label. */
+		flex: 1 1 min-content;
+		white-space: normal;
+		line-height: 1.15;
+	}
+
+	.health-chip {
+		padding: 0 5px;
+		gap: 4px;
+	}
+
+	/* Use only the space the host count needs during a sync. */
+	#SiteList:not(.compact) .details:has(.message.visible) .peers {
+		width: auto;
+		margin-left: 8px;
+	}
+
+	#SiteList:not(.compact) .details:has(.message.visible) .modified {
+		margin-right: 6px;
+	}
+}
+
 /* ---- responsive: <=360 tight ---- */
 
 @media screen and (max-width: 360px) {
@@ -6140,10 +6158,8 @@ code {
 		font-size: 12px;
 	}
 
-	/* Narrowest phones: the icon carries the state, the label would push
-	   the app title into an ellipsis. The title tightens to stay whole. */
 	.health-chip .sstate {
-		display: none;
+		font-size: 12px;
 	}
 
 	.apptitle {
