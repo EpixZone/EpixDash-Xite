@@ -17,7 +17,7 @@ class Dashboard {
     this.handlePortRecheckClick = this.handlePortRecheckClick.bind(this);
     this.handleStripClick = this.handleStripClick.bind(this);
     this.handleBackClick = this.handleBackClick.bind(this);
-    this.handleTorToggleClick = this.handleTorToggleClick.bind(this);
+    this.handlePrivateToggleClick = this.handlePrivateToggleClick.bind(this);
     this.openHealth = this.openHealth.bind(this);
     this.handleRestartClick = this.handleRestartClick.bind(this);
     this.closeHealth = this.closeHealth.bind(this);
@@ -41,16 +41,18 @@ class Dashboard {
     });
   }
 
-  isTorAlways() {
-    const tor = this.networkStatus().tor;
-    return !!(tor && (tor.always || tor.status === "Always")) || Page.server_info.fileserver_ip === "127.0.0.1";
+  privateMode() {
+    const {private_mode, tor} = this.networkStatus();
+    if (typeof private_mode === "boolean") return private_mode;
+    // Older nodes report this policy under Tor. A loopback listener alone
+    // tells us nothing about the routes used for outbound connections.
+    if (tor && (tor.always === true || tor.status === "Always")) return true;
+    if (tor && tor.enabled && tor.status === "OK") return false;
+    return null;
   }
 
   canChangeRouting() {
-    if (!this.hasLiveInfo() || Page.server_info.ui_restrict) return false;
-    const tor = this.networkStatus().tor;
-    // While bootstrapping the node may not yet report its routing mode.
-    return this.isTorAlways() || !!(tor && tor.enabled && tor.status === "OK");
+    return this.hasLiveInfo() && !Page.server_info.ui_restrict && this.privateMode() !== null;
   }
 
   hasWebGl() {
@@ -82,6 +84,13 @@ class Dashboard {
     // reachable requires a published inbound onion service. Outbound Tor
     // can already be carrying peer traffic without one.
     return tor && tor.enabled && (tor.reachable || tor.status === "Always" || tor.status === "OK");
+  }
+
+  i2pState(i2p) {
+    if (!i2p || !i2p.enabled) return "off";
+    if (/^failed\b/i.test(i2p.phase)) return "failed";
+    // Download-only nodes can route over I2P without an inbound address.
+    return i2p.phase === "Ready" || i2p.reachable ? "online" : "starting";
   }
 
   // Inline stroke icons (mockup set). Keyed by name so a state change swaps
@@ -165,16 +174,19 @@ class Dashboard {
     }
     const peers = this.connectedPeers();
     const ns = this.networkStatus();
-    if (!peers && !ns.reachable && ns.tor && ns.tor.enabled) {
-      if (ns.tor.status === "Bootstrapping") {
-        return {ink: "", icon: "loader", label: _("Starting Tor…"), cause: null};
+    const i2p = this.i2pState(ns.i2p);
+    if (!peers && !ns.reachable && !this.torReady(ns.tor) && i2p !== "online") {
+      const tor = ns.tor && ns.tor.enabled && ns.tor.status;
+      if (tor === "Bootstrapping" || i2p === "starting") {
+        return {ink: "", icon: "loader", label: _("Starting…"), cause: null};
       }
-      if (ns.tor.status === "Failed") {
-        return {ink: "bad", icon: "err", label: _("Tor failed"), cause: null};
+      if (tor === "Failed" || i2p === "failed") {
+        const label = tor !== "Failed" ? _("I2P failed") : i2p !== "failed" ? _("Tor failed") : _("Failed");
+        return {ink: "bad", icon: "err", label, cause: null};
       }
-    }
-    if (peers == null && !ns.reachable && !this.torReady(ns.tor)) {
-      return {ink: "warn", icon: "warn", label: _("Limited"), cause: _("Inbound connections unavailable")};
+      if (peers == null) {
+        return {ink: "warn", icon: "warn", label: _("Limited"), cause: _("Inbound connections unavailable")};
+      }
     }
     counts = this.trackerCounts();
     // A failed tracker can race an outbound dial to a saved peer. Keep the
@@ -208,11 +220,11 @@ class Dashboard {
     return {ink: "warn", icon: "warn", label: _("Degraded"), cause: answering};
   }
 
-  handleTorToggleClick() {
+  handlePrivateToggleClick() {
     if (!this.canChangeRouting()) return;
-    const wasPrivate = this.isTorAlways();
+    const wasPrivate = this.privateMode();
     const save = () => {
-      if (!this.canChangeRouting() || this.isTorAlways() !== wasPrivate) return;
+      if (!this.canChangeRouting() || this.privateMode() !== wasPrivate) return;
       // Removing the setting would restore the private default.
       return Page.cmd("configSet", ["tor", wasPrivate ? "enable" : "always"], result => {
         if (result !== "ok") {
@@ -220,7 +232,7 @@ class Dashboard {
         }
         const message = wasPrivate
           ? _("After restart, EpixNet can connect directly to clearnet peers and trackers.")
-          : _("After restart, EpixNet will use only Tor and I2P for peer connections. Browser routing is separate.");
+          : _("After restart, peers can connect only through Tor or I2P. Browser routing is separate.");
         return Page.cmd("wrapperConfirm", [message, _("Restart now")], answer => {
           if (answer === 1 || answer === true) Page.cmd("serverShutdown", {restart: true});
         });
@@ -333,7 +345,7 @@ class Dashboard {
     // "Clearnet traffic over Tor" box is checked, so that routing warning is unnecessary - skip
     // the Tor-browser nudge in that case.
     var browser_safe = Page.server_info.epix_browser && Page.server_info.browser_tor_clearnet;
-    if (this.isTorAlways() && !browser_safe && (!navigator.userAgent.match(/(Firefox)/) || (navigator.maxTouchPoints != null) || (navigator.serviceWorker != null))) {
+    if (this.privateMode() && !browser_safe && (!navigator.userAgent.match(/(Firefox)/) || (navigator.maxTouchPoints != null) || (navigator.serviceWorker != null))) {
       warnings.push({
         title: "Check your browser's routing",
         href: Text.getSiteUrl("epix1readmehqfdxy4pzx7u72wwaerc4psx0gt6fety") + "faq/#how-to-use-epixnet-in-tor-browser",
@@ -379,7 +391,7 @@ class Dashboard {
     const ns = this.networkStatus();
     const names = [];
     if (this.torReady(ns.tor)) names.push(_("Tor"));
-    if (ns.i2p && ns.i2p.enabled && ns.i2p.reachable) names.push(_("I2P"));
+    if (this.i2pState(ns.i2p) === "online") names.push(_("I2P"));
     if (ns.clearnet && ns.clearnet.enabled && ns.clearnet.reachable) names.push(_("Clearnet"));
     return names;
   }
@@ -507,9 +519,6 @@ class Dashboard {
       return h("span.constat", [this.icon("off", 15), _("Off")]);
     }
     if (this.torReady(t)) {
-      if (t.always || t.status === "Always") {
-        return h("span.constat.ok-ink", [this.icon("check", 15), _("Online") + " · " + _("always")]);
-      }
       return h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
     }
     if (t.status === "Failed") {
@@ -519,12 +528,13 @@ class Dashboard {
   }
 
   i2pRow(p) {
+    const state = this.i2pState(p);
     let stat;
-    if (!p || !p.enabled) {
+    if (state === "off") {
       stat = h("span.constat", [this.icon("off", 15), _("Off")]);
-    } else if (p.reachable) {
+    } else if (state === "online") {
       stat = h("span.constat.ok-ink", [this.icon("check", 15), _("Online")]);
-    } else if (/^failed\b/i.test(p.phase)) {
+    } else if (state === "failed") {
       // The node includes the full router error in the phase. Keep it
       // available on touch screens without squeezing the network name.
       return h("details.conerror", {key: "i2p"}, [
@@ -763,10 +773,10 @@ class Dashboard {
             onclick: this.handlePortRecheckClick
           }, [this.icon("refresh", 16), _("Re-check reachability")]) : null,
           this.canChangeRouting() ? h("button.togglerow", {
-            key: "tor",
+            key: "private",
             role: "switch",
-            "aria-checked": this.isTorAlways() ? "true" : "false",
-            onclick: this.handleTorToggleClick
+            "aria-checked": this.privateMode() ? "true" : "false",
+            onclick: this.handlePrivateToggleClick
           }, [
             h("span.tlabel", _("Private mode (Tor/I2P only)")),
             h("span.sw", {"aria-hidden": "true"})

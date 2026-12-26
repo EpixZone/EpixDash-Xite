@@ -24,9 +24,9 @@ const wrapper = `<!doctype html><meta name="viewport" content="width=device-widt
   window.subscriptions = 0;
   window.push = (cmd, params) => document.querySelector("iframe").contentWindow.postMessage({cmd, params}, location.origin);
   const serverInfo = {version:"1.0", plugins:[], user_settings:{}, network_status:{reachable:true}, language:"en"};
-  window.peerCount = (connected_peers, i2p) => push("setServerInfo", {
+  window.peerCount = (connected_peers, i2p, status = "Always") => push("setServerInfo", {
     ...serverInfo, connected_peers, connections: 9,
-    network_status: {reachable:false, tor:{enabled:true, status:"Always", reachable:false}, i2p}
+    network_status: {private_mode:true, reachable:false, tor:{enabled:true, status, reachable:false}, i2p}
   });
   window.statusFor = (address, sync_status, fields = {}) => {
     const row = rows.find(item => item.address === address);
@@ -50,7 +50,7 @@ const wrapper = `<!doctype html><meta name="viewport" content="width=device-widt
   });
 </script><iframe src="/index.html"></iframe>`;
 
-for (const width of [320, 390, 1280]) {
+for (const width of [320, 360, 390, 1280]) {
   test("cold launch, manual updates, partial success and reconnect at " + width + "px", async t => {
     const page = await browser.newPage({
       viewport: {width, height: 780}, hasTouch: width < 500, isMobile: width < 500,
@@ -131,6 +131,10 @@ for (const width of [320, 390, 1280]) {
       assert.equal(await frame.locator(".health-chip").textContent(), text);
       await checkLayout();
     };
+    await page.evaluate(() => peerCount(0, {enabled:true, phase:"Starting…"}, "Bootstrapping"));
+    await header.filter({hasText:"Starting…"}).waitFor({state:"attached", timeout:5000});
+    assert.equal(await header.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true,
+      "the startup label fits next to the dashboard title");
     await expectNetwork(0);
     await expectNetwork(12);
     // The 11 saved peers in each row are independent of live hosting.
@@ -169,7 +173,8 @@ for (const width of [320, 390, 1280]) {
     await card.waitFor({state:"visible"});
     assert.match(await card.innerText(), /Peers connected\s*12/);
     assert.doesNotMatch(await card.innerText(), /Inbound connections/);
-    assert.match(await card.innerText(), /Tor\s*Online · always/);
+    assert.match(await card.innerText(), /Tor\s*Online/);
+    assert.doesNotMatch(await card.innerText(), /always/i);
     const routing = frame.getByRole("switch", {name: "Private mode (Tor/I2P only)"});
     assert.equal(await routing.getAttribute("aria-checked"), "true");
     const phase = "Failed: protocol: i2p reseed failed: " + "x".repeat(180);
@@ -195,6 +200,11 @@ for (const width of [320, 390, 1280]) {
     await summary.waitFor({state:"detached", timeout:3000});
     assert.match(await card.innerText(), /I2P\s*Online/);
     assert.match(await frame.locator(".health-chip").getAttribute("aria-label"), /Healthy · Tor · I2P/);
+    await page.evaluate(() => peerCount(12, {enabled:true, reachable:false, phase:"Ready"}, "Bootstrapping"));
+    await card.locator(".constat").filter({hasText:"Bootstrapping"}).waitFor({timeout:3000});
+    assert.equal(await header.textContent(), "Healthy");
+    assert.equal(await frame.locator(".health-chip").getAttribute("aria-label"), "Network health · Healthy · I2P");
+    assert.equal(await routing.getAttribute("aria-checked"), "true");
     await activate(".health-back");
     if (width < 500) await activate('[href="#Menu"]');
     await activate('[href="?Stats"]:visible');

@@ -59,11 +59,12 @@ class NetworkStats {
         });
       }
       if (ns && ns.i2p && ns.i2p.enabled) {
+        const state = Page.dashboard.i2pState(ns.i2p);
         facts.push({
           key: "i2p",
           label: "I2P",
-          ink: ns.i2p.reachable ? "ok" : "warn",
-          value: ns.i2p.reachable ? _("Connected") : _("Connecting…")
+          ink: state === "online" ? "ok" : "warn",
+          value: state === "online" ? _("Online") : state === "failed" ? _("Couldn’t start") : _("Connecting…")
         });
       }
       counts = live ? Page.dashboard.trackerCounts() : {ok: 0, total: 0};

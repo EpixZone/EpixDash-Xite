@@ -6088,7 +6088,8 @@ code {
 /* Narrow phone screens */
 @media screen and (max-width: 400px) {
 	.eyebrow .apptitle {
-		flex-shrink: 1;
+		/* Let the two-word title wrap before clipping the health label. */
+		flex: 1 1 min-content;
 		white-space: normal;
 		line-height: 1.15;
 	}

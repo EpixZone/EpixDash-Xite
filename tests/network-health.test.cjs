@@ -101,20 +101,63 @@ test("a failed router offers details without hiding healthy peers on another rou
   assert.equal(dash.healthState().label, "Healthy");
 });
 
+test("I2P can connect on its own while Tor starts or retries", () => {
+  const {info, dash, chart} = fixture();
+  const tor = {enabled:true, status:"Bootstrapping", reachable:false};
+  const i2p = {enabled:true, phase:"Starting…", reachable:false};
+  info.network_status = {private_mode:true, reachable:false, tor, i2p};
+  const i2pFact = () => chart.formatFacts({}).find(f => f.key === "i2p").value;
+  info.connected_peers = 0;
+  assert.equal(dash.privateMode(), true);
+  assert.equal(dash.healthState().label, "Starting…");
+  tor.status = "Failed";
+  assert.equal(dash.healthState().label, "Starting…");
+  i2p.phase = "Failed: no routers";
+  assert.equal(dash.healthState().label, "Failed");
+  assert.equal(i2pFact(), "Couldn’t start");
+  i2p.phase = "Ready";
+  assert.equal(i2pFact(), "Online");
+  assert.equal(dash.healthState().label, "Waiting for peers");
+  info.connected_peers = 1;
+  for (const status of ["Bootstrapping", "Failed", "Disabled"]) {
+    tor.status = status;
+    tor.enabled = status !== "Disabled";
+    assert.equal(dash.healthState().label, "Healthy");
+    assert.deepEqual([...dash.networkNames()], ["I2P"]);
+    assert.equal(dash.canChangeRouting(), true);
+  }
+  i2p.enabled = false;
+  assert.deepEqual([...dash.networkNames()], []);
+});
+
+test("the live privacy policy overrides Tor status and listener address", () => {
+  const {info, dash} = fixture();
+  info.fileserver_ip = "127.0.0.1";
+  assert.equal(dash.canChangeRouting(), false);
+  info.network_status.tor = {enabled: true, status: "OK"};
+  assert.equal(dash.privateMode(), false);
+  info.network_status.private_mode = true;
+  assert.equal(dash.privateMode(), true);
+  info.network_status.tor.status = "Always";
+  info.network_status.private_mode = false;
+  assert.equal(dash.privateMode(), false);
+  assert.equal(dash.torStat(info.network_status.tor).children[1], "Online");
+});
+
 test("leaving private mode needs explicit consent before saving a direct route", () => {
   const {Page, info, dash} = fixture();
   info.network_status.tor = {enabled: true, status: "Always"};
   const calls = [];
   Page.cmd = (cmd, params, done) => calls.push({cmd, params, done});
   for (const dismissed of [false, 0, null, undefined, "1", {error: "failed"}]) {
-    dash.handleTorToggleClick();
+    dash.handlePrivateToggleClick();
     const prompt = calls.shift();
     assert.equal(prompt.cmd, "wrapperConfirm");
     assert.match(prompt.params[0], /IP address.*clearnet peers and trackers/);
     prompt.done(dismissed);
     assert.equal(calls.length, 0);
   }
-  dash.handleTorToggleClick();
+  dash.handlePrivateToggleClick();
   calls.shift().done(1);
   const save = calls.shift();
   assert.equal(save.cmd, "configSet");
@@ -125,7 +168,7 @@ test("leaving private mode needs explicit consent before saving a direct route",
   restart.done(false);
   assert.equal(calls.length, 0);
   info.network_status.tor.status = "OK";
-  dash.handleTorToggleClick();
+  dash.handlePrivateToggleClick();
   const restore = calls.shift();
   assert.equal(restore.cmd, "configSet");
   assert.deepEqual([...restore.params], ["tor", "always"]);
@@ -139,18 +182,23 @@ test("routing controls stay inactive if the connection or permissions change", (
   info.network_status.tor = {enabled: true, status: "Bootstrapping"};
   const calls = [];
   Page.cmd = (cmd, params, done) => calls.push({cmd, done});
-  dash.handleTorToggleClick();
+  dash.handlePrivateToggleClick();
   assert.equal(calls.length, 0);
   info.network_status.tor.status = "Always";
-  dash.handleTorToggleClick();
+  dash.handlePrivateToggleClick();
+  info.network_status.private_mode = false;
+  calls.shift().done(1);
+  assert.equal(calls.length, 0);
+  info.network_status.private_mode = true;
+  dash.handlePrivateToggleClick();
   Page.disconnected = true;
   calls.shift().done(1);
   Page.disconnected = false;
   info.ui_restrict = true;
-  dash.handleTorToggleClick();
+  dash.handlePrivateToggleClick();
   info.ui_restrict = false;
   info.offline = true;
-  dash.handleTorToggleClick();
+  dash.handlePrivateToggleClick();
   assert.equal(calls.length, 0);
 });
 
@@ -159,7 +207,7 @@ test("Tor can carry live peers before the inbound onion is published", () => {
   const tor = {enabled: true, reachable: false, status: "Bootstrapping"};
   info.network_status = {reachable: false, tor};
   info.connected_peers = 0;
-  assert.equal(dash.healthState().label, "Starting Tor…");
+  assert.equal(dash.healthState().label, "Starting…");
   tor.status = "Failed";
   assert.equal(dash.healthState().label, "Tor failed");
   for (const status of ["Always", "OK"]) {
