@@ -74,6 +74,15 @@ test("only a browser routing warning does not suggest a node restart", () => {
   assert.equal(restart(), true);
 });
 
+test("Connections lists only networks regardless of peer count", () => {
+  const {info, dash} = fixture();
+  for (const count of [undefined, 0, 12]) {
+    info.connected_peers = count;
+    const rows = dash.renderConnections().children;
+    assert.deepEqual(Array.from(rows, row => row.props.key), ["clearnet", "tor", "i2p"]);
+  }
+});
+
 test("distinct live peers override socket counts and stale chart data, even at zero", () => {
   const {info, dash, tile, chart} = fixture();
   info.connections = 17;

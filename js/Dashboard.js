@@ -570,9 +570,7 @@ class Dashboard {
 
   renderConnections() {
     var ns = this.networkStatus();
-    const peers = this.connectedPeers();
     return h("div.hcard.hcard-connections", [
-      peers != null ? this.connRow("peers", _("Peers connected"), h("span.constat", String(peers))) : null,
       this.connRow("clearnet", _("Clearnet"), this.clearnetStat(ns.clearnet), this.renderAddr(this.clearnetDetail(ns.clearnet))),
       this.connRow("tor", _("Tor"), this.torStat(ns.tor), this.renderAddr(ns.tor ? ns.tor.address : null)),
       this.i2pRow(ns.i2p)

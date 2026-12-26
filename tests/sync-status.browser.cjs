@@ -143,7 +143,7 @@ for (const width of [320, 360, 390, 1280]) {
     await activate(".health-chip");
     const connections = frame.locator(".hcard-connections");
     await connections.waitFor({state:"visible"});
-    assert.match(await connections.innerText(), /Peers connected\s*0/);
+    assert.doesNotMatch(await connections.innerText(), /Peers connected/);
     assert.match(await connections.innerText(), /Tor\s*Ready/);
     assert.doesNotMatch(await connections.innerText(), /Online/);
     assert.equal(await header.textContent(), "Connecting…");
@@ -215,7 +215,7 @@ for (const width of [320, 360, 390, 1280]) {
     await activate(".health-chip");
     const card = frame.locator(".hcard-connections");
     await card.waitFor({state:"visible"});
-    assert.match(await card.innerText(), /Peers connected\s*12/);
+    assert.doesNotMatch(await card.innerText(), /Peers connected/);
     assert.doesNotMatch(await card.innerText(), /Inbound connections/);
     assert.match(await card.innerText(), /Tor\s*Ready/);
     assert.doesNotMatch(await card.innerText(), /always/i);
