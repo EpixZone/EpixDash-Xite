@@ -63,9 +63,13 @@ test("starter EpixFrame example runs against the shipped library", () => {
   const siteInfo = posted.find(message => message.cmd === "siteInfo");
   assert.ok(siteInfo, "siteInfo is requested once the socket is open");
   assert.equal(siteInfo.wrapper_nonce, "abc123");
-  deliver({ cmd: "response", to: siteInfo.id, result: { address: "epix1test", peers: 3 } });
+  deliver({ cmd: "response", to: siteInfo.id, result: { address: "epix1test", peers: 93, connected_peers: 3 } });
 
   assert.equal(elements["live-address"].textContent, "epix1test");
-  assert.equal(elements["live-peers"].textContent, 3);
+  assert.equal(elements["live-peers"].textContent, " 3 hosts were connected at page load.");
   assert.equal(elements["live-info"].hidden, false);
+  deliver({ cmd: "wrapperOpenedWebsocket" });
+  const refresh = posted.filter(message => message.cmd === "siteInfo").at(-1);
+  deliver({ cmd: "response", to: refresh.id, result: { address: "epix1test", peers: 93 } });
+  assert.equal(elements["live-peers"].hidden, true);
 });

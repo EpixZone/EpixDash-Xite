@@ -35,7 +35,7 @@ function site(address, settings, content = {}) {
     favorite: false,
     row: {
       address, peers: 0,
-      settings: Object.assign({ size: 0, peers: 0, downloaded: now - 30 * day }, settings),
+      settings: Object.assign({ serving: true, size: 0, peers: 0, downloaded: now - 30 * day }, settings),
       size_limit: 10,
       content: Object.assign({ title: address }, content),
     },
@@ -74,6 +74,9 @@ test("peer sorting counts connected hosts of the named Xite only", () => {
   post.row.connected_peers = 0;
   dash.row.connected_peers = 1;
   assert.deepEqual(order(list), ["talk", "hub", "dash", "post"]);
+  talk.row.settings.serving = false;
+  delete hub.row.settings.serving;
+  assert.equal(order(list)[0], "dash");
 });
 
 test("a merger without merged xites sorts by its own date", () => {

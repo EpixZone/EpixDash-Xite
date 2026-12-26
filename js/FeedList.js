@@ -1000,7 +1000,7 @@ class FeedList {
 
   renderWelcome() {
     const dashboard = Page.site_info && Page.site_list.sites_byaddress[Page.site_info.address];
-    const count = Site.connectedPeers(dashboard ? dashboard.row : Page.site_info);
+    const count = Site.connectedPeers(dashboard?.row);
     return h("div.welcome", [
       h("img", {src: "img/logo.png", height: 150}),
       h("h1", _("Welcome to EpixNet")),

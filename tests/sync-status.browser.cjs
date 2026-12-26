@@ -41,7 +41,11 @@ const wrapper = `<!doctype html><meta name="viewport" content="width=device-widt
     if (cmd === "channelJoinAllsite") subscriptions++;
     const results = {
       serverInfo,
-      chartDbQuery: params === "SELECT * FROM type" ? [{type_id:1, name:"peer"}, {type_id:2, name:"connection"}] :
+      chartDbQuery: params === "SELECT * FROM type" ? [{type_id:1, name:"peer"}, {type_id:2, name:"connection"}, {type_id:3, name:"site_peer"}] :
+        params === "SELECT * FROM site" ? [{site_id:1, address:"post"}, {site_id:2, address:"talk"}] :
+        Array.isArray(params) && params[1]?.type_ids?.includes(3) ? [
+          {type_id:3, site_id:1, value:8, sum:88}, {type_id:3, site_id:2, value:14, sum:42}
+        ] :
         Array.isArray(params) && params[1]?.type_ids?.includes(2) ? [{type_id:1, value:22}, {type_id:2, value:0}] : [],
       announcerStats: {seed: {status:"announced", num_request:1, num_success:1}},
       siteInfo: rows[0], siteList: rows, userGetSettings: {}, siteUpdate: "Updated"
@@ -152,6 +156,17 @@ for (const width of [320, 360, 390, 1280]) {
     await hosts.waitFor({state: "visible", timeout: 3000});
     assert.equal((await hosts.innerText()).trim(), "2");
     assert.equal(await frame.locator('[data-key="talk"] .peers').count(), 0);
+    await expectNetwork(0);
+    await hosts.waitFor({state: "detached", timeout: 3000});
+    await expectNetwork(12);
+    assert.equal(await hosts.count(), 0, "reconnecting alone cannot restore a host count");
+    await page.evaluate(() => statusFor("post", "checked", {connected_peers: 1}));
+    await hosts.waitFor({state: "visible", timeout: 3000});
+    await page.evaluate(() => push("setServerInfo", {...serverInfo, offline: true}));
+    await header.filter({hasText: "Offline mode"}).waitFor();
+    assert.equal(await hosts.count(), 0);
+    await expectNetwork(12);
+    assert.equal(await hosts.count(), 0, "leaving offline mode requires fresh per-Xite evidence");
     for (const phase of ["checking", "updating"]) {
       await page.evaluate(phase => statusFor("post", phase, {connected_peers: 2}), phase);
       const message = frame.locator('[data-key="post"] .message.visible');
@@ -218,6 +233,14 @@ for (const width of [320, 360, 390, 1280]) {
     await activate('[href="?Stats"]:visible');
     const tile = frame.locator(".stattile").filter({hasText:"Peers connected"}).locator(".v");
     await frame.locator(".Chart .pval").filter({hasText:"0 at last sample"}).waitFor({timeout:3000});
+    const known = frame.locator(".Chart .fact").filter({hasText: "Known peers"});
+    assert.match(await known.innerText(), /Known peers\s*22/i);
+    await activate('.xr-order[href="#site_peer"]');
+    await visible('.xr-order.active[href="#site_peer"]');
+    await visible(".xr-row .xr-val");
+    assert.deepEqual(await frame.locator(".xr-row .xr-name").allTextContents(), ["talk", "post"]);
+    assert.deepEqual(await frame.locator(".xr-row .xr-val").allTextContents(), ["14", "8"]);
+    assert.equal(await frame.locator(".XiteRank").evaluate(el => el.scrollWidth <= el.clientWidth), true);
     assert.equal(await tile.innerText(), "12");
     await page.evaluate(() => peerCount(1));
     await tile.filter({hasText: /^1$/}).waitFor();

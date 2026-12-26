@@ -188,7 +188,7 @@ class Site {
   // A saved peer list includes this node and says nothing about active hosts.
   static connectedPeers(row) {
     if (!row || Page.disconnected || (Page.server_info && Page.server_info.offline) ||
-        (row.settings && row.settings.serving === false) || row.update_phase === "deleting") return 0;
+        row.settings?.serving !== true || row.update_phase === "deleting") return 0;
     const count = row.connected_peers;
     // A disconnect can arrive just before its per-Xite update.
     const total = Page.server_info && Page.server_info.connected_peers;

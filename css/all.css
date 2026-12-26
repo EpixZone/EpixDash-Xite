@@ -5340,6 +5340,7 @@ code {
 
 .xr-orders {
 	display: inline-flex;
+	flex-wrap: wrap;
 	gap: 2px;
 	background-color: var(--epix-surface);
 	border-radius: 999px;
@@ -5425,7 +5426,6 @@ code {
 .xr-fill {
 	display: block;
 	height: 8px;
-	min-width: 2px;
 	border-radius: 4px;
 	background-color: var(--viz-mag);
 }
@@ -5829,6 +5829,12 @@ code {
 	}
 
 	/* Rank rows: name, bar, active value; the secondary column goes. */
+	.xr-order {
+		padding: 0 7px;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
 	.xr-cols,
 	.xr-row {
 		grid-template-columns: minmax(90px, 40%) 1fr 78px;

@@ -11,14 +11,14 @@ function sortModified(site) {
 function retainSyncStatus(row, previous) {
   if (!previous || row.event === undefined ||
       row.sync_status !== undefined || row.content_updated !== undefined) return row;
-  return Object.assign({
-    sync_status: previous.sync_status,
-    update_phase: previous.update_phase,
-    connected_peers: previous.connected_peers
-  }, row, {
+  const merged = Object.assign({}, row, {
     settings: Object.assign({}, previous.settings, row.settings),
     content: Object.assign({}, previous.content, row.content)
   });
+  for (const key of ["sync_status", "update_phase", "connected_peers"]) {
+    if (merged[key] === undefined && previous[key] !== undefined) merged[key] = previous[key];
+  }
+  return merged;
 }
 
 class SiteList {
@@ -41,6 +41,7 @@ class SiteList {
     this.item_list = new ItemList(Site, "address");
     this.sites = this.item_list.items;
     this.sites_byaddress = this.item_list.items_bykey;
+    this.host_epoch = 0;
     this.inactive_demo_sites = null;
     this.loaded = false;
     this.on_loaded = new Deferred();
@@ -66,13 +67,21 @@ class SiteList {
     });
   }
 
+  clearHosts() {
+    // A new connection to an unrelated peer cannot restore old host proofs.
+    // Invalidate the host part of any outstanding snapshot as well.
+    this.host_epoch++;
+    for (const site of this.sites) delete site.row.connected_peers;
+    if (this.pending_rows) {
+      for (const row of this.pending_rows.values()) delete row.connected_peers;
+    }
+  }
+
   subscribe() {
     // Requests belong to the old socket. The snapshot supplies the state
     // of any ongoing work on the new connection.
-    for (const site of this.sites) {
-      site.update_request = null;
-      delete site.row.connected_peers;
-    }
+    this.clearHosts();
+    for (const site of this.sites) site.update_request = null;
     this.subscribed = true;
     Page.cmd("channelJoinAllsite", {channel: "siteChanged"});
     this.update();
@@ -133,14 +142,29 @@ class SiteList {
     // A push can finish a sync while an earlier snapshot is on its way.
     // Neither that snapshot nor a superseded request may roll it back.
     const changes = this.pending_rows = new Map();
+    const hostEpoch = this.host_epoch;
     Page.cmd("siteList", {connecting_sites: true}, (site_rows) => {
       if (changes !== this.pending_rows) return;
       this.pending_rows = null;
       if (!Array.isArray(site_rows)) return;
+      const addresses = new Set(site_rows.map(row => row.address));
+      for (const site of this.sites) {
+        if (!addresses.has(site.row.address)) {
+          delete this.sites_byaddress[site.row.address];
+          delete this.merger_dups[site.row.address];
+        }
+      }
       site_rows = site_rows.map(row => {
-        if (changes.has(row.address)) return retainSyncStatus(changes.get(row.address), row);
+        if (hostEpoch !== this.host_epoch) delete row.connected_peers;
+        const change = changes.get(row.address);
+        if (change) {
+          row = retainSyncStatus(change, row);
+          if (row === change) return row; // A full push already ran setRow.
+        }
         const site = this.sites_byaddress[row.address];
         if (site) site.setRow(row);
+        const duplicate = this.merger_dups[row.address];
+        if (duplicate) duplicate.setRow(row);
         return row;
       });
       this.item_list.sync(site_rows);
@@ -407,9 +431,13 @@ class SiteList {
 
   onSiteInfo(site_info) {
     const site = this.sites_byaddress[site_info.address];
-    const latest = this.pending_rows && this.pending_rows.get(site_info.address);
-    site_info = retainSyncStatus(site_info, latest || (site && site.row));
-    if (this.pending_rows) this.pending_rows.set(site_info.address, site_info);
+    // Only replay fields received since the snapshot request. Filling in
+    // progress from the displayed row here would replay its old host count.
+    if (this.pending_rows) {
+      const latest = this.pending_rows.get(site_info.address);
+      this.pending_rows.set(site_info.address, retainSyncStatus(site_info, latest));
+    }
+    site_info = retainSyncStatus(site_info, site && site.row);
     if (site) site.setRow(site_info);
     const duplicate = this.merger_dups[site_info.address];
     if (duplicate) duplicate.setRow(site_info);

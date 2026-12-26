@@ -75,6 +75,46 @@ test("rows and welcome show only confirmed hosts, hiding old and invalid counts"
   }
   load(row(4, {settings: {serving: false}}));
   assert.equal(site.renderConnectedPeers(), null);
+  load(row(4, {settings: {peers: 120}}));
+  assert.equal(find(welcome.renderWelcome(), "div.served"), null);
+});
+
+test("partial events do not copy an old count over a fresh snapshot", () => {
+  const {list, load, respond} = fixture();
+  const site = load(row(3));
+  const progress = {address: "dash", event: ["file_added"], settings: {size: 5}, content: {}};
+  for (const count of [0, 2]) {
+    list.update();
+    list.onSiteInfo(progress);
+    list.onSiteInfo({...progress, settings: {size: 6}});
+    respond([row(count)]);
+    assert.equal(site.row.connected_peers, count);
+    assert.equal(site.row.settings.size, 6);
+  }
+  list.update();
+  list.onSiteInfo(row(1));
+  list.onSiteInfo(progress);
+  respond([row(4)]);
+  assert.equal(site.row.connected_peers, 1);
+});
+
+test("disconnects invalidate pending hosts and missing rows have no welcome count", () => {
+  const {Page, list, load, welcome, respond} = fixture();
+  const site = load(row(3));
+  list.update();
+  list.onSiteInfo(row(2));
+  list.clearHosts();
+  respond([row(3)]);
+  assert.equal(site.renderConnectedPeers(), null);
+  list.update();
+  list.clearHosts();
+  list.onSiteInfo(row(1));
+  respond([row(3)]);
+  assert.equal(site.row.connected_peers, 1);
+  Page.site_info = row(3);
+  list.subscribe();
+  respond([]);
+  assert.equal(find(welcome.renderWelcome(), "div.served"), null);
 });
 
 test("checking without a connected host shows the ring alone", () => {
