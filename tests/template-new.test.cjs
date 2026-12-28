@@ -52,6 +52,7 @@ test("starter EpixFrame example runs against the shipped library", () => {
     filename: "template-new/js/lib/epixframe.min.js"
   });
   assert.equal(typeof context.EpixFrame, "function");
+  assert.equal(typeof context.EpixFrame.prototype.watchDbQuery, "function");
   vm.runInContext(inline, context, { filename: "template-new/index.html" });
 
   const deliver = (data, origin = location.origin, source = context.parent) =>
@@ -60,6 +61,7 @@ test("starter EpixFrame example runs against the shipped library", () => {
   deliver({ cmd: "wrapperOpenedWebsocket" }, location.origin, {});
   assert.equal(posted.some(message => message.cmd === "siteInfo"), false, "ignore non-wrapper messages");
   deliver({ cmd: "wrapperOpenedWebsocket" });
+  assert.ok(!posted.some(message => message.cmd === "dbQuery"), "the starter has no database yet");
   const siteInfo = posted.find(message => message.cmd === "siteInfo");
   assert.ok(siteInfo, "siteInfo is requested once the socket is open");
   assert.equal(siteInfo.wrapper_nonce, "abc123");

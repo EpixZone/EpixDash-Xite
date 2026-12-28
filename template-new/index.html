@@ -163,6 +163,15 @@ page.on(<span class="string">"openWebsocket"</span>, function () {
 })
 <span class="tag">&lt;/script&gt;</span></pre>
  <p id="live-info" hidden>This Xite’s address is <code id="live-address"></code>.<span id="live-peers" hidden></span></p>
+ <h3>Keep a list up to date</h3>
+ <p>Once you add a <code>dbschema.json</code> that indexes a <code>message</code> table, start a watch when the list opens. EpixFrame reads the current rows and checks again after changes or a reconnect.</p>
+ <pre>const messages = page.watchDbQuery(
+  <span class="string">"SELECT body FROM message ORDER BY added DESC LIMIT 5"</span>,
+  rows =&gt; console.log(rows)
+)
+
+<span class="comment">// Call this when the list closes</span>
+function closeList() { messages.unsubscribe() }</pre>
  <div class="tip">
   The EpixFrame API lets you read and write files, query the xite's database, manage users, and more. Check the docs for the full API reference.
  </div>

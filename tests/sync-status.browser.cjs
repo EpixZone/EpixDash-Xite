@@ -36,11 +36,13 @@ const wrapper = `<!doctype html><meta name="viewport" content="width=device-widt
   addEventListener("message", ({source, data}) => {
     const {cmd, params, id} = data;
     if (cmd === "innerReady") return push("wrapperOpenedWebsocket");
-    if (cmd === "wrapperPermissionAdd") return;
+    // An existing bare-string grant stays silent. A fresh grant can answer
+    // before the preferences used to construct the first Xite rows arrive.
+    if (cmd === "wrapperPermissionAdd" && innerWidth < 390) return;
     if (cmd === "siteUpdate") requests.push(params);
     if (cmd === "channelJoinAllsite") subscriptions++;
     const results = {
-      serverInfo,
+      serverInfo, wrapperPermissionAdd: "ok",
       chartDbQuery: params === "SELECT * FROM type" ? [{type_id:1, name:"peer"}, {type_id:2, name:"connection"}, {type_id:3, name:"site_peer"}] :
         params === "SELECT * FROM site" ? [{site_id:1, address:"post"}, {site_id:2, address:"talk"}] :
         Array.isArray(params) && params[1]?.type_ids?.includes(3) ? [

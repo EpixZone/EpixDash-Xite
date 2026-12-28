@@ -35,7 +35,9 @@ class Dashboard {
     Page.cmd('wrapperPermissionAdd', 'ADMIN', () => {
       Page.reloadServerInfo();
       Page.reloadSiteInfo();
-      if (Page.site_list) {
+      // A permission reply can beat userGetSettings. The first subscription
+      // already requests the list once row preferences are available.
+      if (Page.site_list?.subscribed) {
         Page.site_list.update();
       }
     });
