@@ -34,6 +34,10 @@
       this.selected_files_num = 0;
       this.selected_files_size = 0;
       this.selected_files_pinned = 0;
+      this.shareFiles = () => this.changeSharing(true);
+      this.stopSharing = () => this.changeSharing(false);
+      this.sharing = null;
+      this.sharingPending = false;
       this.bigfiles = new Bigfiles();
       this.result = new FilesResult();
       this.display_limit = 0;
@@ -68,19 +72,98 @@
       this.selected_files_num = 0;
       this.selected_files_size = 0;
       this.selected_files_pinned = 0;
-      var sites = this.getSites();
-      for (var i = 0, len = sites.length; i < len; i++) {
-        var site = sites[i];
-        for (var j = 0, len1 = site.files.items.length; j < len1; j++) {
-          var site_file = site.files.items[j];
-          if (!site.files.selected[site_file.inner_path]) {
-            continue;
-          }
-          this.selected_files_num += 1;
-          this.selected_files_size += site_file.size;
-          this.selected_files_pinned += site_file.is_pinned;
+      const selected = new Map();
+      for (const site of this.getSites()) {
+        const address = site.row.address;
+        for (const file of site.files.items) {
+          if (!site.files.selected[SiteFiles.key(address, file.inner_path)]) continue;
+          if (!selected.has(address)) selected.set(address, new Set());
+          const paths = selected.get(address);
+          // A big file can also be selected in its Xite's own table.
+          if (paths.has(file.inner_path)) continue;
+          paths.add(file.inner_path);
+          this.selected_files_num++;
+          this.selected_files_size += file.size;
+          if (file.is_pinned) this.selected_files_pinned++;
         }
       }
+      this.readSharing(selected);
+    }
+
+    // One query for the selection. Dragging across rows only asks about
+    // the final set, and a response belongs to the original selection.
+    readSharing(selected) {
+      const [address, paths] = selected.entries().next().value || [];
+      if (selected.size !== 1 || paths.size > 256) {
+        clearTimeout(this.sharingTimer);
+        this.sharing = null;
+        return;
+      }
+      const params = {address, inner_paths: Array.from(paths).sort()};
+      const key = JSON.stringify(params);
+      if (this.sharing?.key === key) return;
+      clearTimeout(this.sharingTimer);
+      const selection = this.sharing = {params, key};
+      this.sharingTimer = setTimeout(() => {
+        Page.cmd("fileSharing", params, result => {
+          if (this.sharing !== selection || !this.validSharing(result)) return;
+          selection.state = result;
+          Page.projector.scheduleRender();
+        });
+      }, 120);
+    }
+
+    validSharing(result) {
+      return typeof result?.sharing === "boolean" && typeof result.mixed === "boolean" &&
+        typeof result.serving === "boolean";
+    }
+
+    changeSharing(sharing) {
+      const selection = this.sharing;
+      if (!selection?.state || this.sharingPending) return false;
+      // Refreshes can drop rows while the selection bar remains visible.
+      this.checkSelectedFiles();
+      if (this.sharing !== selection) return false;
+      this.sharingPending = true;
+      Page.projector.scheduleRender();
+      Page.cmd("fileSetSharing", {...selection.params, sharing}, result => {
+        this.sharingPending = false;
+        if (this.sharing !== selection || !this.validSharing(result)) {
+          // A newly selected file may contain the same bytes.
+          this.sharing = null;
+          this.checkSelectedFiles();
+          if (!this.validSharing(result)) {
+            Page.cmd("wrapperNotification", ["error", _("Could not change file sharing. Try again.")]);
+          }
+        } else {
+          selection.state = result;
+        }
+        Page.projector.scheduleRender();
+      });
+      return false;
+    }
+
+    sharingStatus() {
+      if (this.sharingPending) return _("Waiting for confirmation");
+      if (!this.sharing && this.selected_files_num) return _("Select up to 256 files from one Xite to change sharing.");
+      const state = this.sharing?.state;
+      if (!state) return "";
+      if (state.mixed) return _("Partly shared");
+      if (!state.sharing) return _("Sharing off");
+      return state.serving ? _("Sharing on") : _("Sharing paused");
+    }
+
+    renderSharing() {
+      const state = this.sharing?.state;
+      if (!state) return;
+      return [
+        state.mixed || !state.sharing ? h("button.action.share", {
+          type: "button", disabled: this.sharingPending, onclick: this.shareFiles
+        }, _("Share")) : void 0,
+        state.sharing || state.mixed ? h("button.action.stop-sharing", {
+          type: "button", disabled: this.sharingPending, onclick: this.stopSharing
+        }, _("Don’t share")) : void 0
+      ];
     }
 
     handleSelectbarCancel() {
@@ -105,7 +188,7 @@
         var inner_paths = [];
         for (var j = 0, len1 = site.files.items.length; j < len1; j++) {
           var site_file = site.files.items[j];
-          if (site.files.selected[site_file.inner_path]) {
+          if (site.files.selected[SiteFiles.key(site.row.address, site_file.inner_path)]) {
             inner_paths.push(site_file.inner_path);
           }
         }
@@ -127,7 +210,7 @@
         var inner_paths = [];
         for (var j = 0, len1 = site.files.items.length; j < len1; j++) {
           var site_file = site.files.items[j];
-          if (site.files.selected[site_file.inner_path]) {
+          if (site.files.selected[SiteFiles.key(site.row.address, site_file.inner_path)]) {
             inner_paths.push(site_file.inner_path);
           }
         }
@@ -149,7 +232,7 @@
         var inner_paths = [];
         for (var j = 0, len1 = site.files.items.length; j < len1; j++) {
           var site_file = site.files.items[j];
-          if (site.files.selected[site_file.inner_path]) {
+          if (site.files.selected[SiteFiles.key(site.row.address, site_file.inner_path)]) {
             inner_paths.push(site_file.inner_path);
           }
         }
@@ -311,12 +394,14 @@
           visible: this.selected_files_num > 0
         }
       }, [
-        _("Selected:"),
         h("span.info", [
-          h("span.num", this.selected_files_num + _(" files")),
-          h("span.size", "(" + (Text.formatSize(this.selected_files_size)) + ")")
+          _("Selected:"),
+          h("span.num", this.selected_files_num + (this.selected_files_num === 1 ? _(" file") : _(" files"))),
+          h("span.size", "(" + (Text.formatSize(this.selected_files_size)) + ")"),
+          h("span.sharing-status", {role: "status"}, this.sharingStatus())
         ]),
         h("div.actions", [
+          this.renderSharing(),
           this.selected_files_pinned > this.selected_files_num / 2 ? h("a.action.pin.unpin", {
             href: "#",
             onclick: this.handleSelectbarUnpin

@@ -5572,6 +5572,10 @@ code {
 /* ---- selectbar (Files bulk actions) ---- */
 
 .selectbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 16px;
+	align-items: center;
 	position: fixed;
 	top: auto;
 	bottom: 16px;
@@ -5600,24 +5604,38 @@ code {
 	transform: translate(-50%, 0);
 }
 
-.selectbar .num {
-	margin-left: 15px;
-	min-width: 70px;
-	text-align: right;
+.selectbar .info {
+	flex: 1 1 10ch;
+}
+
+.selectbar .num, .selectbar .size {
 	display: inline-block;
+	white-space: nowrap;
+}
+
+.selectbar .num {
+	margin-left: 6px;
 	font-weight: 600;
 }
 
 .selectbar .size {
-	margin-left: 10px;
+	margin-left: 6px;
 	color: var(--epix-text-low);
-	min-width: 110px;
-	display: inline-block;
+}
+
+.selectbar .sharing-status {
+	display: block;
+	max-width: 265px;
+	color: var(--epix-text-mid);
+	font-size: 13px;
+	line-height: 1.5;
 }
 
 .selectbar .actions {
-	display: inline-block;
-	margin-left: 20px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-left: auto;
 	font-size: 13px;
 	font-weight: 600;
 	text-transform: uppercase;
@@ -5627,10 +5645,10 @@ code {
 
 .selectbar .action {
 	display: inline-block;
-	padding: 10px 20px;
+	padding: 10px 14px;
+	text-transform: inherit;
 	box-sizing: border-box;
 	border: 1px solid var(--epix-border-strong);
-	margin-left: 10px;
 	border-radius: 999px;
 	color: var(--epix-accent);
 	text-decoration: none;
@@ -5660,8 +5678,13 @@ code {
 	transition: none;
 }
 
+.selectbar button:disabled {
+	opacity: .6;
+	cursor: wait;
+}
+
 .selectbar .cancel {
-	margin: 14px;
+	margin: 0;
 	padding: 8px;
 	font-size: 12px;
 	font-weight: 600;
@@ -6041,21 +6064,20 @@ code {
 		transform: translateY(0);
 	}
 
-	.selectbar .num,
-	.selectbar .size {
-		min-width: 0;
+	.selectbar .info {
+		padding-right: 72px;
 	}
 
 	.selectbar .actions {
-		display: block;
-		margin: 10px 0 0 0;
+		width: 100%;
+		font-size: 12px;
+		gap: 6px;
 	}
 
 	.selectbar .action {
-		display: inline-block;
-		margin-left: 0;
-		margin-right: 8px;
-		padding: 10px 20px;
+		padding: 10px 12px;
+		text-align: center;
+		flex-grow: 1;
 	}
 
 	.selectbar .cancel {
@@ -6093,6 +6115,11 @@ code {
 
 /* Narrow phone screens */
 @media screen and (max-width: 400px) {
+	.selectbar .actions:has(.share + .stop-sharing) {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
 	.eyebrow .apptitle {
 		/* Let the two-word title wrap before clipping the health label. */
 		flex: 1 1 min-content;
