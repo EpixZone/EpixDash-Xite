@@ -70,6 +70,19 @@ epix1dashuu6pvsut7aw9dx44f543mv7xt9zlydsj9t/
 2. **Files** - File browser with storage limit management
 3. **Stats** - Network analytics with interactive charts
 
+## Peer sharing
+
+In **Files**, select up to 256 downloaded optional files from one Xite.
+On supported nodes the selection bar shows the sharing setting. Choose
+**Don’t share** or **Share** and confirm the change in EpixNet. You can
+apply either action to a selection with mixed settings.
+
+EpixNet shares downloaded files by default. The preference applies to
+identical content across Xites on this node, including copies in bundles.
+Stopping sharing keeps your local copy and leaves other peers’ copies
+alone. Pinning controls automatic cleanup separately. The Files tab lists
+optional files only.
+
 ## Tech Stack
 
 - Vanilla ES6 JavaScript (no build step)

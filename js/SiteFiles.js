@@ -71,7 +71,16 @@
       return back;
     }
 
+    // Search and Big files can contain the same path on different Xites.
+    static key(address, path) {
+      return address + "|" + path;
+    }
+
     handleSelectClick(e) {
+      if (e.detail === 0) {
+        this.handleSelectMousedown(e);
+        this.handleSelectEnd();
+      }
       return false;
     }
 
@@ -81,12 +90,12 @@
     }
 
     handleSelectMousedown(e) {
-      var inner_path = e.currentTarget.attributes.inner_path.value;
-      if (this.selected[inner_path]) {
-        delete this.selected[inner_path];
+      const key = e.currentTarget.attributes.selection_key.value;
+      if (this.selected[key]) {
+        delete this.selected[key];
         this.select_action = "deselect";
       } else {
-        this.selected[inner_path] = true;
+        this.selected[key] = true;
         this.select_action = "select";
       }
       Page.page_files.checkSelectedFiles();
@@ -100,11 +109,11 @@
       // Drag-select is a desktop affordance: e.buttons is only set while a
       // mouse button is held, so touch scrolling never triggers it.
       if (e.buttons && this.select_action) {
-        var inner_path = e.target.attributes.inner_path.value;
+        const key = e.currentTarget.attributes.selection_key.value;
         if (this.select_action === "select") {
-          this.selected[inner_path] = true;
+          this.selected[key] = true;
         } else {
-          delete this.selected[inner_path];
+          delete this.selected[key];
         }
         Page.page_files.checkSelectedFiles();
         Page.projector.scheduleRender();
@@ -214,7 +223,7 @@
           this.pin_help_open ? h("div.pin-help", [
             h("span.pin-help-text", [
               h("b", _("Pinning. ")),
-              _("Downloaded optional files are a cache: when they grow past your storage limit, the oldest are deleted automatically to make room. A pinned file is never touched by that cleanup - it stays on disk and keeps seeding until you delete it yourself. Xites with auto-download switched on keep everything without pinning.")
+              _("Downloaded optional files are a cache: when they grow past your storage limit, the oldest are deleted automatically to make room. A pinned file stays on disk until you delete it. Pinning leaves peer sharing unchanged. Xites with auto-download switched on keep everything without pinning.")
             ]),
             h("a.pin-help-close", {
               href: "#Got+it",
@@ -251,13 +260,14 @@
               }
             }
             up_ratio = file.size > 0 ? Math.min(1, file.uploaded / file.size) : 0;
+            const selectionKey = SiteFiles.key(file.address || site.row.address, file.inner_path);
             classes = {
-              selected: this.selected[file.inner_path],
+              selected: this.selected[selectionKey],
               pinned: file.is_pinned
             };
             return h("div.tr", {
               key: this.mode === "single_site" ? file.inner_path : (file.address || "") + "|" + file.inner_path,
-              inner_path: file.inner_path,
+              selection_key: selectionKey,
               exitAnimation: Animation.slideUpInout,
               enterAnimation: Animation.slideDown,
               classes: classes,
@@ -267,7 +277,9 @@
                 href: "#Select",
                 onmousedown: this.handleSelectMousedown,
                 onclick: this.handleSelectClick,
-                inner_path: file.inner_path
+                selection_key: selectionKey,
+                "aria-label": _("Select") + " " + file.inner_path,
+                "aria-pressed": this.selected[selectionKey] ? "true" : "false"
               }, h("span.checkbox"))),
               site_cell ? h("div.td.site", site_cell) : void 0,
               h("div.td.inner_path",
